@@ -2,8 +2,7 @@ import bcrypt from 'bcryptjs';
 import { connectMongo, disconnectMongo } from '../config/db.js';
 import { getEnv } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import { Settings } from '../models/Settings.js';
-import { User } from '../models/User.js';
+import { Settings, Source, User, WatchTarget } from '@painradar/db';
 
 const BCRYPT_COST = 12;
 
@@ -49,6 +48,28 @@ export async function seedDatabase(): Promise<void> {
     { upsert: true },
   );
   logger.info('Ensured singleton settings document');
+
+  await Source.updateOne(
+    { name: 'hn' },
+    { $setOnInsert: { name: 'hn', enabled: true, lastStatus: 'idle' } },
+    { upsert: true },
+  );
+
+  const defaultHnTargets = [
+    { sourceName: 'hn', type: 'tag', value: 'ask_hn' },
+    { sourceName: 'hn', type: 'keyword', value: 'is there a tool' },
+    { sourceName: 'hn', type: 'keyword', value: 'how do you handle' },
+    { sourceName: 'hn', type: 'keyword', value: 'frustrated with' },
+    { sourceName: 'hn', type: 'keyword', value: 'alternative to' },
+  ];
+  for (const t of defaultHnTargets) {
+    await WatchTarget.updateOne(
+      { sourceName: t.sourceName, value: t.value },
+      { $setOnInsert: { ...t, enabled: true, frequencyMinutes: 360 } },
+      { upsert: true },
+    );
+  }
+  logger.info('Ensured default HN source and watch targets');
 }
 
 const isDirectRun =

@@ -13,7 +13,7 @@
     "dev:worker": "pnpm --filter @painradar/worker dev",
     "dev:web": "pnpm --filter @painradar/web dev",
     "build": "pnpm --filter @painradar/shared build && pnpm -r --filter \"!@painradar/shared\" build",
-    "lint": "eslint . --ext .ts,.tsx --max-warnings=0",
+    "lint": "eslint \"apps/*/src/**/*.ts\" \"apps/*/src/**/*.tsx\" \"packages/*/src/**/*.ts\" --max-warnings=0",
     "format": "prettier --write \"**/*.{ts,tsx,js,cjs,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,cjs,json,md,yml,yaml}\"",
     "typecheck": "pnpm -r typecheck",

@@ -34,7 +34,7 @@ function wrapUserDoc(raw: Record<string, unknown>) {
   };
 }
 
-vi.mock('../models/User.js', () => ({
+vi.mock('@painradar/db', () => ({
   User: {
     findOne: vi.fn(async ({ email }: { email: string }) => {
       const found = mockUsers.get(email);
@@ -56,9 +56,6 @@ vi.mock('../models/User.js', () => ({
       }
     }),
   },
-}));
-
-vi.mock('../models/AuditLog.js', () => ({
   AuditLog: {
     create: vi.fn(async (entry: Record<string, unknown>) => {
       mockAuditLogs.push(entry);

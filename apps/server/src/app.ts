@@ -12,7 +12,12 @@ import { logger } from './config/logger.js';
 import { getRedis } from './config/redis.js';
 import { requireAuth } from './middleware/auth.js';
 import { authRouter } from './routes/auth.js';
+import { dashboardRouter } from './routes/dashboard.js';
 import { healthRouter } from './routes/health.js';
+import { itemsRouter } from './routes/items.js';
+import { jobsRouter } from './routes/jobs.js';
+import { sourcesRouter } from './routes/sources.js';
+import { targetsRouter } from './routes/targets.js';
 import { AppError, errorHandler } from './utils/errors.js';
 
 export function createApp(options?: { enableBullBoard?: boolean }): Express {
@@ -41,6 +46,11 @@ export function createApp(options?: { enableBullBoard?: boolean }): Express {
 
   // REST API v1
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/sources', sourcesRouter);
+  app.use('/api/v1/targets', targetsRouter);
+  app.use('/api/v1/items', itemsRouter);
+  app.use('/api/v1/dashboard', dashboardRouter);
+  app.use('/api/v1/jobs', jobsRouter);
 
   // Bull Board behind auth
   if (options?.enableBullBoard !== false && env.NODE_ENV !== 'test') {
