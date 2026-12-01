@@ -40,6 +40,12 @@ export function SettingsPage() {
   const [quietEnd, setQuietEnd] = useState(8);
   const [maxPushesPerHour, setMaxPushesPerHour] = useState(5);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
+  const [retentionDays, setRetentionDays] = useState(180);
+  const [deleteSourceName, setDeleteSourceName] = useState('hn');
+  const [deleteResult, setDeleteResult] = useState<string | null>(null);
+  const [totpSetup, setTotpSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpMsg, setTotpMsg] = useState<string | null>(null);
 
   const subsQuery = useQuery({
     queryKey: ['push-subscriptions'],
@@ -122,6 +128,7 @@ export function SettingsPage() {
     setMaxInputChars(s.budgetCaps.maxInputChars);
     setMaxOutputTokens(s.budgetCaps.maxOutputTokens);
     setPhrasesText(s.signalPhrases.join('\n'));
+    setRetentionDays(s.retentionDays ?? 180);
   }, [settingsQuery.data]);
 
   const saveMutation = useMutation({
@@ -135,6 +142,7 @@ export function SettingsPage() {
             .split(/\r?\n/)
             .map((p) => p.trim())
             .filter(Boolean),
+          retentionDays,
         }),
       }),
     onSuccess: () => {
@@ -390,6 +398,118 @@ export function SettingsPage() {
             Save Notification Preferences
           </button>
         </form>
+      </section>
+
+      {/* Two-Factor Authentication */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <h2 className="text-base font-semibold">Two-Factor Authentication (TOTP)</h2>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await apiFetch<{ secret: string; otpauthUrl: string }>(
+                '/auth/totp/setup',
+                { method: 'POST' },
+              );
+              setTotpSetup(res);
+              setTotpMsg(null);
+            }}
+            className="rounded-lg bg-indigo-600 text-white px-3 py-1.5 text-xs font-medium"
+          >
+            Setup 2FA
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              await apiFetch('/auth/totp/disable', { method: 'POST' });
+              setTotpSetup(null);
+              setTotpMsg('2FA disabled.');
+            }}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
+          >
+            Disable 2FA
+          </button>
+        </div>
+        {totpSetup && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await apiFetch('/auth/totp/verify', {
+                method: 'POST',
+                body: JSON.stringify({ secret: totpSetup.secret, code: totpCode }),
+              });
+              setTotpSetup(null);
+              setTotpCode('');
+              setTotpMsg('2FA enabled!');
+            }}
+            className="space-y-2 rounded-lg bg-slate-50 dark:bg-slate-950 p-3 text-xs"
+          >
+            <div>
+              Secret: <code className="font-mono">{totpSetup.secret}</code>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                required
+                maxLength={6}
+                placeholder="6-digit code"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
+              />
+              <button type="submit" className="rounded bg-emerald-600 text-white px-3 py-1">
+                Verify & Enable
+              </button>
+            </div>
+          </form>
+        )}
+        {totpMsg && <div className="text-xs text-emerald-600">{totpMsg}</div>}
+      </section>
+
+      {/* Data Retention & Source Deletion */}
+      <section className="rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <h2 className="text-base font-semibold">Data Retention & Source Deletion</h2>
+        <div className="flex flex-wrap gap-3 items-end">
+          <div>
+            <label className="block text-xs mb-1">Raw Item Retention (days)</label>
+            <input
+              type="number"
+              min={7}
+              max={3650}
+              value={retentionDays}
+              onChange={(e) => setRetentionDays(Number(e.target.value))}
+              className="w-28 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-xs mb-1">Delete All Items from Source</label>
+            <select
+              value={deleteSourceName}
+              onChange={(e) => setDeleteSourceName(e.target.value)}
+              className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+            >
+              <option value="hn">hn</option>
+              <option value="stackexchange">stackexchange</option>
+              <option value="googlesheets">googlesheets</option>
+              <option value="reddit">reddit</option>
+              <option value="manual">manual</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await apiFetch<{ deletedItems: number }>(
+                `/data/source/${deleteSourceName}`,
+                { method: 'DELETE' },
+              );
+              setDeleteResult(`Deleted ${res.deletedItems} item(s) from ${deleteSourceName}.`);
+            }}
+            className="rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-medium"
+          >
+            Delete Source Data
+          </button>
+        </div>
+        {deleteResult && <div className="text-xs text-red-600">{deleteResult}</div>}
       </section>
     </div>
   );

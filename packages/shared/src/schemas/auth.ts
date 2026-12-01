@@ -4,8 +4,14 @@ import { UserRoleSchema } from './common.js';
 export const LoginRequestSchema = z.object({
   email: z.string().trim().email('Valid email is required'),
   password: z.string().min(1, 'Password is required'),
+  totpCode: z.string().trim().length(6).optional(),
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const VerifyTotpSchema = z.object({
+  secret: z.string().min(1),
+  code: z.string().trim().regex(/^\d{6}$/, 'Must be a 6-digit code'),
+});
 
 export const AuthUserSchema = z.object({
   id: z.string(),

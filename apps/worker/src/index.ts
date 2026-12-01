@@ -14,6 +14,7 @@ import { processExtractJob, type ExtractJobPayload } from './jobs/extractJob.js'
 import { processFetchJob, type FetchJobPayload } from './jobs/fetchJob.js';
 import { processFilterJob, type FilterJobPayload } from './jobs/filterJob.js';
 import { processNotifyJob, type NotifyJobPayload } from './jobs/notifyJob.js';
+import { processRetentionJob } from './jobs/retentionJob.js';
 import { enqueueDueTargets } from './jobs/scheduler.js';
 import { AnthropicClient } from './llm/client.js';
 import { getWorkerSummary } from './queues/registry.js';
@@ -45,6 +46,7 @@ async function main(): Promise<void> {
   const clusterQueue = new Queue('cluster', { connection: redis });
   const notifyQueue = new Queue('notify', { connection: redis });
   const digestQueue = new Queue('digest', { connection: redis });
+  const retentionQueue = new Queue('retention', { connection: redis });
   const llmClient = new AnthropicClient();
 
   const connectors = new Map<string, Connector>();
@@ -105,10 +107,24 @@ async function main(): Promise<void> {
     { connection: redis, concurrency: 1 },
   );
 
+  const retentionWorker = new Worker(
+    'retention',
+    async () => {
+      await processRetentionJob(logger);
+    },
+    { connection: redis, concurrency: 1 },
+  );
+
   await clusterQueue.add(
     'nightly-cluster',
     {},
     { repeat: { pattern: '0 2 * * *' }, jobId: 'nightly-cluster' },
+  );
+
+  await retentionQueue.add(
+    'daily-retention',
+    {},
+    { repeat: { pattern: '0 3 * * *' }, jobId: 'daily-retention' },
   );
 
   await digestQueue.add(
@@ -146,12 +162,14 @@ async function main(): Promise<void> {
     await clusterWorker.close();
     await notifyWorker.close();
     await digestWorker.close();
+    await retentionWorker.close();
     await fetchQueue.close();
     await filterQueue.close();
     await extractQueue.close();
     await clusterQueue.close();
     await notifyQueue.close();
     await digestQueue.close();
+    await retentionQueue.close();
     await redis.quit();
     await mongoose.disconnect();
     process.exit(0);

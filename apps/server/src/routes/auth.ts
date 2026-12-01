@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { Router, type Response, type Router as ExpressRouter } from 'express';
-import { LoginRequestSchema, type AuthUser } from '@painradar/shared';
+import { LoginRequestSchema, VerifyTotpSchema, type AuthUser } from '@painradar/shared';
 import { getEnv } from '../config/env.js';
 import { AuditLog, User, type IUser } from '@painradar/db';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
@@ -16,6 +16,7 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from '../utils/tokens.js';
+import { buildOtpAuthUri, generateTotpSecret, verifyTotpCode } from '../utils/totp.js';
 
 export const authRouter: ExpressRouter = Router();
 
@@ -77,7 +78,11 @@ const loginRateLimit = createRateLimiter({
 
 authRouter.post('/login', loginRateLimit, validateBody(LoginRequestSchema), async (req, res, next) => {
   try {
-    const { email, password } = req.body as { email: string; password: string };
+    const { email, password, totpCode } = req.body as {
+      email: string;
+      password: string;
+      totpCode?: string;
+    };
     const normalizedEmail = email.toLowerCase();
     const user = await User.findOne({ email: normalizedEmail });
 
@@ -122,6 +127,21 @@ authRouter.post('/login', loginRateLimit, validateBody(LoginRequestSchema), asyn
       });
 
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
+    if (user.totpSecret) {
+      if (!totpCode) {
+        throw new AppError(401, 'TOTP_REQUIRED', 'Two-factor authentication code is required');
+      }
+      if (!verifyTotpCode(user.totpSecret, totpCode)) {
+        await AuditLog.create({
+          event: 'auth.totp_failed',
+          userId: user._id,
+          email: user.email,
+          ip: req.ip,
+        });
+        throw new AppError(401, 'INVALID_TOTP', 'Invalid two-factor authentication code');
+      }
     }
 
     const family = crypto.randomUUID();
@@ -234,6 +254,49 @@ authRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, res, next) 
       throw new AppError(401, 'UNAUTHORIZED', 'User not found');
     }
     res.json({ user: toAuthUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/totp/setup', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await User.findById(req.user?.id);
+    if (!user) {
+      throw new AppError(401, 'UNAUTHORIZED', 'User not found');
+    }
+    const secret = generateTotpSecret();
+    const otpauthUrl = buildOtpAuthUri(user.email, secret);
+    res.json({ secret, otpauthUrl });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post(
+  '/totp/verify',
+  requireAuth,
+  validateBody(VerifyTotpSchema),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const { code, secret } = req.body as { code: string; secret?: string };
+      if (!secret || !verifyTotpCode(secret, code)) {
+        throw new AppError(400, 'INVALID_TOTP', 'Invalid TOTP verification code');
+      }
+      await User.updateOne({ _id: req.user!.id }, { $set: { totpSecret: secret } });
+      await AuditLog.create({ event: 'auth.totp_enabled', userId: req.user!.id });
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+authRouter.post('/totp/disable', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    await User.updateOne({ _id: req.user!.id }, { $unset: { totpSecret: 1 } });
+    await AuditLog.create({ event: 'auth.totp_disabled', userId: req.user!.id });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

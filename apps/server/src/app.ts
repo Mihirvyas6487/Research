@@ -11,6 +11,7 @@ import { getEnv } from './config/env.js';
 import { logger } from './config/logger.js';
 import { getRedis } from './config/redis.js';
 import { requireAuth } from './middleware/auth.js';
+import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { clustersRouter } from './routes/clusters.js';
 import { dashboardRouter } from './routes/dashboard.js';
@@ -67,6 +68,7 @@ export function createApp(options?: { enableBullBoard?: boolean }): Express {
   app.use('/api/v1/push', pushRouter);
   app.use('/api/v1/settings', settingsRouter);
   app.use('/api/v1/llm', llmRouter);
+  app.use('/api/v1', adminRouter);
   app.use('/api/v1/dashboard', dashboardRouter);
   app.use('/api/v1/jobs', jobsRouter);
 

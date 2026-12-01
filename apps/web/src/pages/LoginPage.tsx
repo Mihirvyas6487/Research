@@ -8,6 +8,8 @@ export function LoginPage() {
   const { user, login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [needsTotp, setNeedsTotp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -20,10 +22,15 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(email, password);
+      await login(email, password, needsTotp ? totpCode : undefined);
     } catch (err) {
       const apiErr = err as Error & { code?: string };
-      if (apiErr.code === 'ACCOUNT_LOCKED') {
+      if (apiErr.code === 'TOTP_REQUIRED') {
+        setNeedsTotp(true);
+        setError('Enter the 6-digit code from your authenticator app.');
+      } else if (apiErr.code === 'INVALID_TOTP') {
+        setError('Invalid 2FA code.');
+      } else if (apiErr.code === 'ACCOUNT_LOCKED') {
         setError(en.auth.accountLocked);
       } else if (apiErr.code === 'RATE_LIMITED') {
         setError(en.auth.rateLimited);
@@ -86,6 +93,29 @@ export function LoginPage() {
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
+
+          {needsTotp && (
+            <div>
+              <label
+                htmlFor="totpCode"
+                className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
+                2FA Code
+              </label>
+              <input
+                id="totpCode"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                placeholder="123456"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          )}
 
           {error && (
             <div
