@@ -2,11 +2,14 @@ import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { en } from '@painradar/shared';
 import { Layout } from './components/Layout';
+import { ClustersPage } from './pages/ClustersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { LoginPage } from './pages/LoginPage';
 import { ManualImportPage } from './pages/ManualImportPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
+import { ProblemLogPage } from './pages/ProblemLogPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { AuthProvider, useAuth } from './store/auth';
 
@@ -41,12 +44,12 @@ export function App() {
           >
             <Route index element={<DashboardPage />} />
             <Route path="explore" element={<ExplorePage />} />
-            <Route path="clusters" element={<PlaceholderPage title={en.nav.clusters} />} />
-            <Route path="problem-log" element={<PlaceholderPage title={en.nav.problemLog} />} />
+            <Route path="clusters" element={<ClustersPage />} />
+            <Route path="problem-log" element={<ProblemLogPage />} />
             <Route path="notifications" element={<PlaceholderPage title={en.nav.notifications} />} />
             <Route path="sources" element={<SourcesPage />} />
             <Route path="import" element={<ManualImportPage />} />
-            <Route path="settings" element={<PlaceholderPage title={en.nav.settings} />} />
+            <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

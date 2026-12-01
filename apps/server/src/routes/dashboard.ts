@@ -1,4 +1,12 @@
-import { Item, Source, WatchTarget } from '@painradar/db';
+import {
+  Cluster,
+  Item,
+  LlmUsage,
+  PainPoint,
+  Settings,
+  Source,
+  WatchTarget,
+} from '@painradar/db';
 import { Router, type Router as ExpressRouter } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 
@@ -8,25 +16,48 @@ dashboardRouter.use(requireAuth);
 dashboardRouter.get('/summary', async (_req, res, next) => {
   try {
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [itemsLast7d, queuedForExtraction, filteredOut, activeTargets, sources, sourceCounts] =
-      await Promise.all([
-        Item.countDocuments({ createdAt: { $gte: since7d } }),
-        Item.countDocuments({ status: 'queued_for_extraction' }),
-        Item.countDocuments({ status: 'filtered_out' }),
-        WatchTarget.countDocuments({ enabled: true }),
-        Source.find().sort({ name: 1 }).lean(),
-        Item.aggregate<{ _id: string; count: number }>([
-          { $match: { createdAt: { $gte: since7d } } },
-          { $group: { _id: '$source', count: { $sum: 1 } } },
-        ]),
-      ]);
+    const todayDate = new Date().toISOString().slice(0, 10);
+
+    const [
+      itemsLast7d,
+      newPainPoints7d,
+      activeClusters,
+      queuedForExtraction,
+      filteredOut,
+      activeTargets,
+      sources,
+      sourceCounts,
+      settings,
+      todaySpendAgg,
+    ] = await Promise.all([
+      Item.countDocuments({ createdAt: { $gte: since7d } }),
+      PainPoint.countDocuments({ createdAt: { $gte: since7d } }),
+      Cluster.countDocuments(),
+      Item.countDocuments({ status: 'queued_for_extraction' }),
+      Item.countDocuments({ status: 'filtered_out' }),
+      WatchTarget.countDocuments({ enabled: true }),
+      Source.find().sort({ name: 1 }).lean(),
+      Item.aggregate<{ _id: string; count: number }>([
+        { $match: { createdAt: { $gte: since7d } } },
+        { $group: { _id: '$source', count: { $sum: 1 } } },
+      ]),
+      Settings.findOne({ singletonKey: 'global' }).lean(),
+      LlmUsage.aggregate<{ total: number }>([
+        { $match: { date: todayDate } },
+        { $group: { _id: null, total: { $sum: '$estimatedCost' } } },
+      ]),
+    ]);
 
     const countMap = new Map(sourceCounts.map((c) => [c._id, c.count]));
     res.json({
       itemsLast7d,
+      newPainPoints7d,
+      activeClusters,
       queuedForExtraction,
       filteredOut,
       activeTargets,
+      llmSpendTodayUsd: Number((todaySpendAgg[0]?.total ?? 0).toFixed(4)),
+      llmDailyBudgetUsd: settings?.budgetCaps?.dailyUsdCap ?? 2.0,
       connectors: sources.map((s) => ({
         name: s.name,
         enabled: s.enabled,
@@ -36,6 +67,57 @@ dashboardRouter.get('/summary', async (_req, res, next) => {
         itemsLast7d: countMap.get(s.name) ?? 0,
       })),
       lastUpdated: new Date().toISOString(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+dashboardRouter.get('/top-clusters', async (_req, res, next) => {
+  try {
+    const top = await Cluster.find().sort({ score: -1 }).limit(10).lean();
+    res.json({
+      clusters: top.map((c) => ({
+        id: String(c._id),
+        title: c.title,
+        score: c.score,
+        distinctItems: c.distinctItems,
+        distinctSources: c.distinctSources,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+dashboardRouter.get('/feed', async (_req, res, next) => {
+  try {
+    const recent = await PainPoint.find()
+      .sort({ painLevel: -1, createdAt: -1 })
+      .limit(10)
+      .lean();
+    const itemIds = Array.from(new Set(recent.map((p) => String(p.itemId))));
+    const items = await Item.find({ _id: { $in: itemIds } })
+      .select({ source: 1, url: 1, title: 1 })
+      .lean();
+    const itemMap = new Map(items.map((i) => [String(i._id), i]));
+
+    res.json({
+      feed: recent.map((p) => {
+        const parent = itemMap.get(String(p.itemId));
+        return {
+          id: String(p._id),
+          itemId: String(p.itemId),
+          who: p.who,
+          problem: p.problem,
+          painLevel: p.painLevel,
+          payingSignal: p.payingSignal,
+          evidenceQuote: p.evidenceQuote,
+          source: parent?.source ?? 'unknown',
+          sourceUrl: parent?.url ?? '#',
+          createdAt: p.createdAt.toISOString(),
+        };
+      }),
     });
   } catch (err) {
     next(err);

@@ -1,4 +1,5 @@
 import { Item, Settings } from '@painradar/db';
+import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { evaluateSignal } from '../filter/signalFilter.js';
 
@@ -9,6 +10,7 @@ export interface FilterJobPayload {
 export async function processFilterJob(
   payload: FilterJobPayload,
   logger: Logger,
+  extractQueue?: Queue,
 ): Promise<void> {
   const item = await Item.findById(payload.itemId);
   if (!item) {
@@ -39,6 +41,14 @@ export async function processFilterJob(
   item.signalMatches = result.signalMatches;
   item.status = result.status;
   await item.save();
+
+  if (result.status === 'queued_for_extraction' && extractQueue) {
+    await extractQueue.add(
+      'extract-item',
+      { itemId: String(item._id) },
+      { jobId: `extract-${String(item._id)}`, attempts: 2 },
+    );
+  }
 
   logger.info(
     {

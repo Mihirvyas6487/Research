@@ -7,9 +7,12 @@ import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
 import { StackExchangeConnector } from './connectors/stackexchange.js';
 import type { Connector } from './connectors/types.js';
+import { processClusterJob } from './jobs/clusterJob.js';
+import { processExtractJob, type ExtractJobPayload } from './jobs/extractJob.js';
 import { processFetchJob, type FetchJobPayload } from './jobs/fetchJob.js';
 import { processFilterJob, type FilterJobPayload } from './jobs/filterJob.js';
 import { enqueueDueTargets } from './jobs/scheduler.js';
+import { AnthropicClient } from './llm/client.js';
 import { getWorkerSummary } from './queues/registry.js';
 
 dotenv.config({ path: '../../.env' });
@@ -35,6 +38,9 @@ async function main(): Promise<void> {
 
   const fetchQueue = new Queue('fetch', { connection: redis });
   const filterQueue = new Queue('filter', { connection: redis });
+  const extractQueue = new Queue('extract', { connection: redis });
+  const clusterQueue = new Queue('cluster', { connection: redis });
+  const llmClient = new AnthropicClient();
 
   const connectors = new Map<string, Connector>();
   const hnConnector = new HackerNewsConnector({ redis });
@@ -55,9 +61,31 @@ async function main(): Promise<void> {
   const filterWorker = new Worker<FilterJobPayload>(
     'filter',
     async (job) => {
-      await processFilterJob(job.data, logger);
+      await processFilterJob(job.data, logger, extractQueue);
     },
     { connection: redis, concurrency: 5 },
+  );
+
+  const extractWorker = new Worker<ExtractJobPayload>(
+    'extract',
+    async (job) => {
+      await processExtractJob(job.data, { llmClient, extractQueue, logger });
+    },
+    { connection: redis, concurrency: 3 },
+  );
+
+  const clusterWorker = new Worker(
+    'cluster',
+    async () => {
+      await processClusterJob({ llmClient, logger });
+    },
+    { connection: redis, concurrency: 1 },
+  );
+
+  await clusterQueue.add(
+    'nightly-cluster',
+    {},
+    { repeat: { pattern: '0 2 * * *' }, jobId: 'nightly-cluster' },
   );
 
   fetchWorker.on('failed', (job, err) => {
@@ -65,6 +93,9 @@ async function main(): Promise<void> {
   });
   filterWorker.on('failed', (job, err) => {
     logger.error({ jobId: job?.id, err }, 'Filter job failed');
+  });
+  extractWorker.on('failed', (job, err) => {
+    logger.error({ jobId: job?.id, err }, 'Extract job failed');
   });
 
   // Run scheduler every 5 minutes
@@ -82,8 +113,12 @@ async function main(): Promise<void> {
     clearInterval(schedulerInterval);
     await fetchWorker.close();
     await filterWorker.close();
+    await extractWorker.close();
+    await clusterWorker.close();
     await fetchQueue.close();
     await filterQueue.close();
+    await extractQueue.close();
+    await clusterQueue.close();
     await redis.quit();
     await mongoose.disconnect();
     process.exit(0);

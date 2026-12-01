@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ItemDto } from '@painradar/shared';
-import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, Sparkles } from 'lucide-react';
 import { apiFetch } from '../api/client';
 
 interface ItemsPageResponse {
@@ -9,11 +9,67 @@ interface ItemsPageResponse {
   nextCursor: string | null;
 }
 
+interface ItemDetailResponse {
+  item: ItemDto;
+  painPoints?: Array<{
+    id: string;
+    who: string;
+    problem: string;
+    workaround: string | null;
+    painLevel: number;
+    payingSignal: string;
+    evidenceQuote: string;
+  }>;
+}
+
 export function ExplorePage() {
+  const queryClient = useQueryClient();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const detailQuery = useQuery({
+    queryKey: ['item-detail', expandedId],
+    enabled: Boolean(expandedId),
+    queryFn: () => apiFetch<ItemDetailResponse>(`/items/${expandedId}`),
+  });
+
+  const reextractMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/items/${id}/reextract`, { method: 'POST' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['items'] });
+    },
+  });
+
+  const promotePainMutation = useMutation({
+    mutationFn: (payload: {
+      who: string;
+      problem: string;
+      workaround: string | null;
+      painLevel: number;
+      payingSignal: string;
+      evidenceQuote: string;
+      painPointId: string;
+      itemId: string;
+      url: string;
+    }) =>
+      apiFetch('/log', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: payload.problem.slice(0, 80),
+          who: payload.who,
+          problem: payload.problem,
+          currentWorkaround: payload.workaround || '',
+          pain: payload.painLevel,
+          willingnessToPay: payload.payingSignal,
+          linkedPainPointIds: [payload.painPointId],
+          linkedEvidence: [
+            { itemId: payload.itemId, url: payload.url, quote: payload.evidenceQuote },
+          ],
+        }),
+      }),
+  });
 
   const itemsQuery = useInfiniteQuery({
     queryKey: ['items', q, status, source],
@@ -133,7 +189,15 @@ export function ExplorePage() {
                                 </span>
                               ))}
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => reextractMutation.mutate(item.id)}
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                <Sparkles className="w-3 h-3" />
+                                Re-extract
+                              </button>
                               {item.license && (
                                 <span className="rounded bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
                                   {item.license}
@@ -154,6 +218,44 @@ export function ExplorePage() {
                             <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
                               {item.body}
                             </p>
+                          )}
+                          {detailQuery.data?.painPoints && detailQuery.data.painPoints.length > 0 && (
+                            <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
+                              <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                                Extracted Pain Points
+                              </div>
+                              {detailQuery.data.painPoints.map((pp) => (
+                                <div
+                                  key={pp.id}
+                                  className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-3 space-y-1.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                                    <span>
+                                      Who: <strong>{pp.who}</strong> · Pain {pp.painLevel}/5 ·
+                                      Paying: {pp.payingSignal}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        promotePainMutation.mutate({
+                                          ...pp,
+                                          painPointId: pp.id,
+                                          itemId: item.id,
+                                          url: item.url,
+                                        })
+                                      }
+                                      className="rounded bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-0.5 text-[11px] font-medium"
+                                    >
+                                      Promote to log
+                                    </button>
+                                  </div>
+                                  <div className="text-sm font-medium">{pp.problem}</div>
+                                  <blockquote className="border-l-2 border-indigo-400 pl-2.5 text-xs italic text-slate-600 dark:text-slate-400">
+                                    &ldquo;{pp.evidenceQuote}&rdquo;
+                                  </blockquote>
+                                </div>
+                              ))}
+                            </div>
                           )}
                           {item.topComments.length > 0 && (
                             <div className="space-y-1.5 border-t border-slate-200 dark:border-slate-800 pt-2">

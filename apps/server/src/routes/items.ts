@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Item } from '@painradar/db';
+import { Item, PainPoint } from '@painradar/db';
 import {
   ItemsQuerySchema,
   ManualImportRequestSchema,
@@ -192,7 +192,48 @@ itemsRouter.get('/:id', async (req, res, next) => {
     if (!item) {
       throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
     }
-    res.json({ item: toItemDto(item) });
+    const painPoints = await PainPoint.find({ itemId: item._id }).lean();
+    res.json({
+      item: toItemDto(item),
+      painPoints: painPoints.map((p) => ({
+        id: String(p._id),
+        who: p.who,
+        problem: p.problem,
+        workaround: p.workaround,
+        toolsMentioned: p.toolsMentioned,
+        painLevel: p.painLevel,
+        payingSignal: p.payingSignal,
+        evidenceQuote: p.evidenceQuote,
+        confidence: p.confidence,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+itemsRouter.post('/:id/reextract', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(400, 'INVALID_ID', 'Invalid item ID');
+    }
+    const item = await Item.findById(req.params.id);
+    if (!item) {
+      throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
+    }
+    item.status = 'queued_for_extraction';
+    await item.save();
+
+    const connection = getRedis(getEnv().REDIS_URL);
+    const extractQueue = new Queue('extract', { connection });
+    const job = await extractQueue.add(
+      'extract-item',
+      { itemId: String(item._id) },
+      { attempts: 2 },
+    );
+    await extractQueue.close();
+
+    res.status(202).json({ jobId: job.id, status: 'queued_for_extraction' });
   } catch (err) {
     next(err);
   }

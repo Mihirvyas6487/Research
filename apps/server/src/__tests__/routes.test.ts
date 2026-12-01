@@ -76,6 +76,9 @@ vi.mock('@painradar/db', () => ({
           lean: async () => [sampleItem],
         }),
       }),
+      select: () => ({
+        lean: async () => [sampleItem],
+      }),
     })),
     findOne: vi.fn(() => ({
       lean: async () => null,
@@ -90,6 +93,139 @@ vi.mock('@painradar/db', () => ({
         limit: () => ({
           lean: async () => [],
         }),
+      }),
+    })),
+  },
+  PainPoint: {
+    find: vi.fn(() => ({
+      sort: () => ({
+        limit: () => ({
+          lean: async () => [
+            {
+              _id: '507f1f77bcf86cd799439055',
+              itemId: '507f1f77bcf86cd799439022',
+              who: 'founder',
+              problem: 'Manual weekly Stripe reconciliation.',
+              workaround: 'CSVs',
+              toolsMentioned: ['Stripe'],
+              painLevel: 4,
+              payingSignal: 'weak',
+              evidenceQuote: 'We do this manually every week and it takes 3 hours.',
+              model: 'claude-haiku-5-5',
+              promptVersion: 'v1.0',
+              confidence: 0.9,
+              createdAt: new Date('2026-12-01T12:00:00.000Z'),
+            },
+          ],
+        }),
+      }),
+    })),
+    countDocuments: vi.fn(async () => 1),
+  },
+  LlmUsage: {
+    aggregate: vi.fn(async () => [{ total: 0.12, cost: 0.12, inputTokens: 1000, outputTokens: 200 }]),
+  },
+  Settings: {
+    findOne: vi.fn(() => ({
+      lean: async () => ({
+        thresholds: { signalScoreMin: 3.0, maxItemAgeDays: 30, clusterSimilarityMin: 0.78 },
+        signalPhrases: ['is there a tool'],
+        blocklistedCommunities: [],
+        budgetCaps: { dailyUsdCap: 2.0, maxInputChars: 12000, maxOutputTokens: 1200 },
+        retentionDays: 180,
+      }),
+    })),
+    findOneAndUpdate: vi.fn(() => ({
+      lean: async () => ({
+        thresholds: { signalScoreMin: 3.0, maxItemAgeDays: 30, clusterSimilarityMin: 0.78 },
+        signalPhrases: ['is there a tool'],
+        blocklistedCommunities: [],
+        budgetCaps: { dailyUsdCap: 2.0, maxInputChars: 12000, maxOutputTokens: 1200 },
+        retentionDays: 180,
+      }),
+    })),
+  },
+  Cluster: {
+    find: vi.fn(() => ({
+      sort: () => ({
+        limit: () => ({
+          lean: async () => [
+            {
+              _id: '507f1f77bcf86cd799439066',
+              title: 'Manual Stripe reconciliation',
+              summary: 'Founders spend hours matching payouts manually.',
+              memberIds: ['507f1f77bcf86cd799439055'],
+              distinctItems: 3,
+              distinctSources: 2,
+              avgPain: 4,
+              score: 6.5,
+              scoreBreakdown: {
+                distinctItems: 1.5,
+                distinctSources: 1.5,
+                avgPain: 1.6,
+                recency: 1.0,
+                willingnessToPay: 0.9,
+              },
+              firstSeen: new Date('2026-11-28T00:00:00.000Z'),
+              lastSeen: new Date('2026-12-01T00:00:00.000Z'),
+            },
+          ],
+        }),
+      }),
+    })),
+    countDocuments: vi.fn(async () => 1),
+  },
+  ProblemLogEntry: {
+    find: vi.fn(() => ({
+      sort: () => ({
+        lean: async () => [
+          {
+            _id: '507f1f77bcf86cd799439077',
+            title: 'Stripe payout reconciliation',
+            who: 'SaaS founders',
+            problem: 'Manual weekly CSV matching',
+            currentWorkaround: 'Spreadsheets',
+            toolsMentioned: ['Stripe'],
+            frequency: 'weekly',
+            pain: 4,
+            willingnessToPay: 'weak',
+            linkedEvidence: [{ url: 'https://news.ycombinator.com/item?id=1', quote: 'We do this manually' }],
+            status: 'shortlisted',
+            scores: {
+              pain: 4,
+              frequency: 4,
+              moneyAttached: 4,
+              existingPaidSolutions: 3,
+              reachability: 4,
+              buildability: 5,
+              unfairAdvantage: 3,
+            },
+            totalScore: 27,
+            linkedClusterIds: [],
+            linkedPainPointIds: [],
+            tags: ['fintech'],
+            ownerId: '507f1f77bcf86cd799439011',
+            notes: [],
+            interviews: [],
+            createdAt: new Date('2026-12-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+          },
+        ],
+      }),
+    })),
+    create: vi.fn(async (doc: Record<string, unknown>) => ({
+      _id: '507f1f77bcf86cd799439078',
+      ...doc,
+      notes: [],
+      interviews: [],
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+    })),
+  },
+  SavedSearch: {
+    find: vi.fn(() => ({
+      sort: () => ({
+        lean: async () => [],
       }),
     })),
   },
@@ -158,5 +294,51 @@ describe('Module 2 API Routes', () => {
     expect(bulkRes.status).toBe(201);
     expect(bulkRes.body.totalLines).toBe(2);
     expect(bulkRes.body.createdCount).toBe(2);
+  });
+
+  it('lists pain points, settings, llm usage, and dashboard feed', async () => {
+    const ppRes = await request(app).get('/api/v1/pain-points').set('Authorization', authHeader);
+    expect(ppRes.status).toBe(200);
+    expect(ppRes.body.painPoints[0].painLevel).toBe(4);
+
+    const usageRes = await request(app).get('/api/v1/llm/usage').set('Authorization', authHeader);
+    expect(usageRes.status).toBe(200);
+    expect(usageRes.body.todayCostUsd).toBe(0.12);
+
+    const feedRes = await request(app)
+      .get('/api/v1/dashboard/feed')
+      .set('Authorization', authHeader);
+    expect(feedRes.status).toBe(200);
+    expect(feedRes.body.feed).toHaveLength(1);
+  });
+
+  it('lists clusters, creates problem log entry, and exports CSV/JSON', async () => {
+    const clustersRes = await request(app).get('/api/v1/clusters').set('Authorization', authHeader);
+    expect(clustersRes.status).toBe(200);
+    expect(clustersRes.body.clusters[0].score).toBe(6.5);
+
+    const logCreate = await request(app)
+      .post('/api/v1/log')
+      .set('Authorization', authHeader)
+      .send({
+        title: 'New Problem',
+        problem: 'Founders struggle with manual reconciliation.',
+        scores: {
+          pain: 5,
+          frequency: 4,
+          moneyAttached: 4,
+          existingPaidSolutions: 3,
+          reachability: 4,
+          buildability: 4,
+          unfairAdvantage: 3,
+        },
+      });
+    expect(logCreate.status).toBe(201);
+    expect(logCreate.body.entry.totalScore).toBe(27);
+
+    const csvRes = await request(app).get('/api/v1/export/log.csv').set('Authorization', authHeader);
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.headers['content-type']).toContain('text/csv');
+    expect(csvRes.text).toContain('Stripe payout reconciliation');
   });
 });
