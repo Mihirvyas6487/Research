@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { NavLink, Outlet } from 'react-router-dom';
 import { en } from '@painradar/shared';
+import { apiFetch } from '../api/client';
 import {
   Bell,
   Compass,
@@ -36,6 +38,13 @@ export function Layout() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const notifBadgeQuery = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => apiFetch<{ unreadCount: number }>('/notifications'),
+    refetchInterval: 60_000,
+  });
+  const unreadCount = notifBadgeQuery.data?.unreadCount ?? 0;
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -74,7 +83,12 @@ export function Layout() {
           }
         >
           <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{item.label}</span>
+          <span className="flex-1">{item.label}</span>
+          {item.to === '/notifications' && unreadCount > 0 && (
+            <span className="rounded-full bg-indigo-600 text-white px-1.5 py-0.5 text-[10px] font-semibold">
+              {unreadCount}
+            </span>
+          )}
         </NavLink>
       );
     });

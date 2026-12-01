@@ -10,3 +10,6 @@ export * from './models/LlmUsage.js';
 export * from './models/Cluster.js';
 export * from './models/ProblemLogEntry.js';
 export * from './models/SavedSearch.js';
+export * from './models/Notification.js';
+export * from './models/PushSubscription.js';
+export * from './models/AlertRule.js';

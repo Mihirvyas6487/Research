@@ -17,6 +17,13 @@ const EnvSchema = z.object({
   SEED_USER_2_EMAIL: z.string().email().optional(),
   SEED_USER_2_PASSWORD: z.string().min(12).optional(),
   STACKEXCHANGE_KEY: z.string().optional(),
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
+  REDDIT_ENABLED: z.string().default('false'),
+  REDDIT_CLIENT_ID: z.string().optional(),
+  REDDIT_CLIENT_SECRET: z.string().optional(),
+  REDDIT_USER_AGENT: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -5,12 +5,15 @@ import mongoose from 'mongoose';
 import pino from 'pino';
 import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
+import { RedditConnector } from './connectors/reddit.js';
 import { StackExchangeConnector } from './connectors/stackexchange.js';
 import type { Connector } from './connectors/types.js';
 import { processClusterJob } from './jobs/clusterJob.js';
+import { processDigestJob } from './jobs/digestJob.js';
 import { processExtractJob, type ExtractJobPayload } from './jobs/extractJob.js';
 import { processFetchJob, type FetchJobPayload } from './jobs/fetchJob.js';
 import { processFilterJob, type FilterJobPayload } from './jobs/filterJob.js';
+import { processNotifyJob, type NotifyJobPayload } from './jobs/notifyJob.js';
 import { enqueueDueTargets } from './jobs/scheduler.js';
 import { AnthropicClient } from './llm/client.js';
 import { getWorkerSummary } from './queues/registry.js';
@@ -40,15 +43,19 @@ async function main(): Promise<void> {
   const filterQueue = new Queue('filter', { connection: redis });
   const extractQueue = new Queue('extract', { connection: redis });
   const clusterQueue = new Queue('cluster', { connection: redis });
+  const notifyQueue = new Queue('notify', { connection: redis });
+  const digestQueue = new Queue('digest', { connection: redis });
   const llmClient = new AnthropicClient();
 
   const connectors = new Map<string, Connector>();
   const hnConnector = new HackerNewsConnector({ redis });
   const seConnector = new StackExchangeConnector();
   const sheetsConnector = new GoogleSheetsConnector();
+  const redditConnector = new RedditConnector({ redis });
   connectors.set(hnConnector.name, hnConnector);
   connectors.set(seConnector.name, seConnector);
   connectors.set(sheetsConnector.name, sheetsConnector);
+  connectors.set(redditConnector.name, redditConnector);
 
   const fetchWorker = new Worker<FetchJobPayload>(
     'fetch',
@@ -82,10 +89,32 @@ async function main(): Promise<void> {
     { connection: redis, concurrency: 1 },
   );
 
+  const notifyWorker = new Worker<NotifyJobPayload>(
+    'notify',
+    async (job) => {
+      await processNotifyJob(job.data, { redis, logger });
+    },
+    { connection: redis, concurrency: 3 },
+  );
+
+  const digestWorker = new Worker(
+    'digest',
+    async () => {
+      await processDigestJob(logger);
+    },
+    { connection: redis, concurrency: 1 },
+  );
+
   await clusterQueue.add(
     'nightly-cluster',
     {},
     { repeat: { pattern: '0 2 * * *' }, jobId: 'nightly-cluster' },
+  );
+
+  await digestQueue.add(
+    'weekly-digest',
+    {},
+    { repeat: { pattern: '0 9 * * 1' }, jobId: 'weekly-digest' },
   );
 
   fetchWorker.on('failed', (job, err) => {
@@ -115,10 +144,14 @@ async function main(): Promise<void> {
     await filterWorker.close();
     await extractWorker.close();
     await clusterWorker.close();
+    await notifyWorker.close();
+    await digestWorker.close();
     await fetchQueue.close();
     await filterQueue.close();
     await extractQueue.close();
     await clusterQueue.close();
+    await notifyQueue.close();
+    await digestQueue.close();
     await redis.quit();
     await mongoose.disconnect();
     process.exit(0);

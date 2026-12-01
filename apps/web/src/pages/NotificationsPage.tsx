@@ -1,0 +1,138 @@
+import React from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AlertRuleDto, NotificationDto } from '@painradar/shared';
+import { Bell, CheckCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { apiFetch } from '../api/client';
+
+const RULE_LABELS: Record<string, string> = {
+  cluster_score_above: 'New cluster with score above threshold',
+  cluster_growth: 'Cluster growth spike in 24 hours',
+  high_pain_paying: 'High pain (>= 4) with willingness-to-pay signal',
+  saved_search_match: 'Saved search match',
+  connector_failure: 'Connector failure / quota warning',
+  llm_budget_reached: 'Daily LLM budget cap reached',
+  weekly_digest: 'Weekly digest ready (Monday 09:00)',
+};
+
+export function NotificationsPage() {
+  const queryClient = useQueryClient();
+
+  const notifQuery = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () =>
+      apiFetch<{ unreadCount: number; notifications: NotificationDto[] }>('/notifications'),
+  });
+
+  const rulesQuery = useQuery({
+    queryKey: ['alert-rules'],
+    queryFn: () => apiFetch<{ rules: AlertRuleDto[] }>('/alert-rules'),
+  });
+
+  const markAllRead = useMutation({
+    mutationFn: () =>
+      apiFetch('/notifications/read', {
+        method: 'POST',
+        body: JSON.stringify({ all: true }),
+      }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const toggleRule = useMutation({
+    mutationFn: (nextRules: AlertRuleDto[]) =>
+      apiFetch('/alert-rules', {
+        method: 'PUT',
+        body: JSON.stringify({
+          rules: nextRules.map((r) => ({ type: r.type, enabled: r.enabled, params: r.params })),
+        }),
+      }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['alert-rules'] }),
+  });
+
+  const notifications = notifQuery.data?.notifications ?? [];
+  const rules = rulesQuery.data?.rules ?? [];
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Notifications & Alert Rules
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            In-app notification history and per-rule alert toggles.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => markAllRead.mutate()}
+          disabled={(notifQuery.data?.unreadCount ?? 0) === 0}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+        >
+          <CheckCheck className="w-4 h-4" />
+          Mark all read
+        </button>
+      </header>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* History */}
+        <section className="lg:col-span-7 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">History</h2>
+          {notifications.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500">
+              <Bell className="w-7 h-7 mx-auto mb-2 opacity-40" />
+              No notifications yet.
+            </div>
+          ) : (
+            notifications.map((n) => (
+              <Link
+                key={n.id}
+                to={n.url || '/'}
+                className={`block rounded-xl border p-4 transition ${
+                  n.readAt
+                    ? 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                    : 'border-indigo-300 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span className="uppercase font-medium">{n.type}</span>
+                  <span>{new Date(n.createdAt).toLocaleString()}</span>
+                </div>
+                <div className="mt-1 font-semibold text-sm">{n.title}</div>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{n.body}</p>
+              </Link>
+            ))
+          )}
+        </section>
+
+        {/* Alert Rules */}
+        <section className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 h-fit">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Alert Rules</h2>
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {rules.map((r) => (
+              <label
+                key={r.type}
+                className="flex items-center justify-between gap-3 py-3 text-sm cursor-pointer"
+              >
+                <span className="text-xs text-slate-700 dark:text-slate-300">
+                  {RULE_LABELS[r.type] || r.type}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={r.enabled}
+                  onChange={() => {
+                    const next = rules.map((item) =>
+                      item.type === r.type ? { ...item, enabled: !item.enabled } : item,
+                    );
+                    toggleRule.mutate(next);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+              </label>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

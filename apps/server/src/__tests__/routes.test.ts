@@ -229,6 +229,35 @@ vi.mock('@painradar/db', () => ({
       }),
     })),
   },
+  Notification: {
+    find: vi.fn(() => ({
+      sort: () => ({
+        limit: () => ({
+          lean: async () => [
+            {
+              _id: '507f1f77bcf86cd799439088',
+              type: 'high_pain_paying',
+              title: 'High-pain opportunity',
+              body: 'Founders paying for manual workaround',
+              url: '/clusters',
+              createdAt: new Date('2026-12-01T12:00:00.000Z'),
+            },
+          ],
+        }),
+      }),
+    })),
+    countDocuments: vi.fn(async () => 1),
+    updateMany: vi.fn(async () => undefined),
+  },
+  AlertRule: {
+    find: vi.fn(() => ({ lean: async () => [] })),
+    updateOne: vi.fn(async () => undefined),
+  },
+  PushSubscription: {
+    find: vi.fn(() => ({ lean: async () => [] })),
+    updateOne: vi.fn(async () => undefined),
+    deleteOne: vi.fn(async () => undefined),
+  },
 }));
 
 import { createApp } from '../app.js';
@@ -340,5 +369,21 @@ describe('Module 2 API Routes', () => {
     expect(csvRes.status).toBe(200);
     expect(csvRes.headers['content-type']).toContain('text/csv');
     expect(csvRes.text).toContain('Stripe payout reconciliation');
+  });
+
+  it('lists notifications, marks read, and manages alert rules', async () => {
+    const notifRes = await request(app).get('/api/v1/notifications').set('Authorization', authHeader);
+    expect(notifRes.status).toBe(200);
+    expect(notifRes.body.unreadCount).toBe(1);
+
+    const readRes = await request(app)
+      .post('/api/v1/notifications/read')
+      .set('Authorization', authHeader)
+      .send({ all: true });
+    expect(readRes.status).toBe(200);
+
+    const rulesRes = await request(app).get('/api/v1/alert-rules').set('Authorization', authHeader);
+    expect(rulesRes.status).toBe(200);
+    expect(rulesRes.body.rules.length).toBeGreaterThan(0);
   });
 });

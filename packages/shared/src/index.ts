@@ -6,6 +6,7 @@ export * from './schemas/import.js';
 export * from './schemas/painPoint.js';
 export * from './schemas/cluster.js';
 export * from './schemas/problemLog.js';
+export * from './schemas/notification.js';
 export * from './schemas/settings.js';
 export * from './schemas/dashboard.js';
 export * from './utils/csv.js';

@@ -18,7 +18,9 @@ interface JobRunDto {
 
 export function SourcesPage() {
   const queryClient = useQueryClient();
-  const [sourceName, setSourceName] = useState<'hn' | 'stackexchange' | 'googlesheets'>('hn');
+  const [sourceName, setSourceName] = useState<'hn' | 'stackexchange' | 'googlesheets' | 'reddit'>(
+    'hn',
+  );
   const [type, setType] = useState<WatchTargetType>('keyword');
   const [value, setValue] = useState('');
   const [frequencyMinutes, setFrequencyMinutes] = useState(360);
@@ -176,15 +178,24 @@ export function SourcesPage() {
             <select
               value={sourceName}
               onChange={(e) => {
-                const next = e.target.value as 'hn' | 'stackexchange' | 'googlesheets';
+                const next = e.target.value as 'hn' | 'stackexchange' | 'googlesheets' | 'reddit';
                 setSourceName(next);
-                setType(next === 'stackexchange' ? 'site' : next === 'googlesheets' ? 'sheet' : 'keyword');
+                setType(
+                  next === 'stackexchange'
+                    ? 'site'
+                    : next === 'googlesheets'
+                      ? 'sheet'
+                      : next === 'reddit'
+                        ? 'subreddit'
+                        : 'keyword',
+                );
               }}
               className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             >
               <option value="hn">Hacker News</option>
               <option value="stackexchange">Stack Exchange</option>
               <option value="googlesheets">Google Sheets</option>
+              <option value="reddit">Reddit (Feature-flagged)</option>
             </select>
           </div>
           <div>
@@ -198,6 +209,7 @@ export function SourcesPage() {
               <option value="tag">HN Tag</option>
               <option value="site">SE Site (:tags)</option>
               <option value="sheet">Google Sheet URL</option>
+              <option value="subreddit">Subreddit (:top or :new)</option>
             </select>
           </div>
           <div className="flex-1 min-w-[200px]">

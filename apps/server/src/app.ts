@@ -18,6 +18,7 @@ import { exportRouter } from './routes/export.js';
 import { healthRouter } from './routes/health.js';
 import { itemsRouter } from './routes/items.js';
 import { jobsRouter } from './routes/jobs.js';
+import { alertRulesRouter, notificationsRouter, pushRouter } from './routes/notifications.js';
 import { painPointsRouter } from './routes/painPoints.js';
 import { problemLogRouter } from './routes/problemLog.js';
 import { savedSearchesRouter, searchRouter } from './routes/search.js';
@@ -61,6 +62,9 @@ export function createApp(options?: { enableBullBoard?: boolean }): Express {
   app.use('/api/v1/search', searchRouter);
   app.use('/api/v1/saved-searches', savedSearchesRouter);
   app.use('/api/v1/export', exportRouter);
+  app.use('/api/v1/notifications', notificationsRouter);
+  app.use('/api/v1/alert-rules', alertRulesRouter);
+  app.use('/api/v1/push', pushRouter);
   app.use('/api/v1/settings', settingsRouter);
   app.use('/api/v1/llm', llmRouter);
   app.use('/api/v1/dashboard', dashboardRouter);

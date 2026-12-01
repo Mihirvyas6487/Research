@@ -125,6 +125,7 @@ export function DashboardPage() {
                   stroke="#f59e0b"
                   strokeWidth={2}
                 />
+                <Line type="monotone" dataKey="reddit" name="Reddit" stroke="#ef4444" strokeWidth={2} />
                 <Line type="monotone" dataKey="manual" name="Manual" stroke="#10b981" strokeWidth={2} />
               </LineChart>
             </ResponsiveContainer>

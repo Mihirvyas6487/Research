@@ -1,13 +1,12 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { en } from '@painradar/shared';
 import { Layout } from './components/Layout';
 import { ClustersPage } from './pages/ClustersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { LoginPage } from './pages/LoginPage';
 import { ManualImportPage } from './pages/ManualImportPage';
-import { PlaceholderPage } from './pages/PlaceholderPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { ProblemLogPage } from './pages/ProblemLogPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SourcesPage } from './pages/SourcesPage';
@@ -46,7 +45,7 @@ export function App() {
             <Route path="explore" element={<ExplorePage />} />
             <Route path="clusters" element={<ClustersPage />} />
             <Route path="problem-log" element={<ProblemLogPage />} />
-            <Route path="notifications" element={<PlaceholderPage title={en.nav.notifications} />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route path="sources" element={<SourcesPage />} />
             <Route path="import" element={<ManualImportPage />} />
             <Route path="settings" element={<SettingsPage />} />

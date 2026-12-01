@@ -115,6 +115,7 @@ export function ExplorePage() {
           <option value="hn">Hacker News</option>
           <option value="stackexchange">Stack Exchange</option>
           <option value="googlesheets">Google Sheets</option>
+          <option value="reddit">Reddit</option>
           <option value="manual">Manual</option>
         </select>
         <select
