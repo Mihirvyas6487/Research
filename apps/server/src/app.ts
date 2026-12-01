@@ -1,0 +1,66 @@
+import { createBullBoard } from '@bull-board/api';
+import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
+import { ExpressAdapter } from '@bull-board/express';
+import { Queue } from 'bullmq';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express, { type Express } from 'express';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import { getEnv } from './config/env.js';
+import { logger } from './config/logger.js';
+import { getRedis } from './config/redis.js';
+import { requireAuth } from './middleware/auth.js';
+import { authRouter } from './routes/auth.js';
+import { healthRouter } from './routes/health.js';
+import { AppError, errorHandler } from './utils/errors.js';
+
+export function createApp(options?: { enableBullBoard?: boolean }): Express {
+  const env = getEnv();
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: env.CLIENT_ORIGIN,
+      credentials: true,
+    }),
+  );
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+  app.use(
+    pinoHttp({
+      logger,
+      autoLogging: env.NODE_ENV !== 'test',
+    }),
+  );
+
+  // Health & Readiness (unauthenticated for Docker/Nginx probes)
+  app.use('/', healthRouter);
+
+  // REST API v1
+  app.use('/api/v1/auth', authRouter);
+
+  // Bull Board behind auth
+  if (options?.enableBullBoard !== false && env.NODE_ENV !== 'test') {
+    const serverAdapter = new ExpressAdapter();
+    serverAdapter.setBasePath('/api/v1/admin/queues');
+    const connection = getRedis(env.REDIS_URL);
+    const defaultQueues = ['fetch', 'filter', 'extract', 'cluster', 'notify', 'digest'].map(
+      (name) => new BullMQAdapter(new Queue(name, { connection })),
+    );
+    createBullBoard({
+      queues: defaultQueues,
+      serverAdapter,
+    });
+    app.use('/api/v1/admin/queues', requireAuth, serverAdapter.getRouter());
+  }
+
+  app.use((_req, _res, next) => {
+    next(new AppError(404, 'NOT_FOUND', 'Endpoint not found'));
+  });
+
+  app.use(errorHandler);
+  return app;
+}

@@ -1,0 +1,75 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { AuthUser, LoginResponse } from '@painradar/shared';
+import { apiFetch, getCsrfTokenFromCookie, setAccessToken } from '../api/client';
+
+interface AuthContextValue {
+  user: AuthUser | null;
+  isLoading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        if (!getCsrfTokenFromCookie()) {
+          if (active) setIsLoading(false);
+          return;
+        }
+        const refreshed = await apiFetch<LoginResponse>('/auth/refresh', { method: 'POST' });
+        if (!active) return;
+        setAccessToken(refreshed.accessToken);
+        setUser(refreshed.user);
+      } catch {
+        if (!active) return;
+        setAccessToken(null);
+        setUser(null);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    void restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await apiFetch<LoginResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setAccessToken(res.accessToken);
+    setUser(res.user);
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await apiFetch<{ ok: boolean }>('/auth/logout', { method: 'POST' });
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+    }
+  }, []);
+
+  return (
+    <AuthContext.Provider value={{ user, isLoading, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+  return ctx;
+}

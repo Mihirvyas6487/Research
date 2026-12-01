@@ -1,0 +1,52 @@
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { en } from '@painradar/shared';
+import { Layout } from './components/Layout';
+import { LoginPage } from './pages/LoginPage';
+import { PlaceholderPage } from './pages/PlaceholderPage';
+import { AuthProvider, useAuth } from './store/auth';
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        Loading workspace...
+      </div>
+    );
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<PlaceholderPage title={en.nav.dashboard} />} />
+            <Route path="explore" element={<PlaceholderPage title={en.nav.explore} />} />
+            <Route path="clusters" element={<PlaceholderPage title={en.nav.clusters} />} />
+            <Route path="problem-log" element={<PlaceholderPage title={en.nav.problemLog} />} />
+            <Route path="notifications" element={<PlaceholderPage title={en.nav.notifications} />} />
+            <Route path="sources" element={<PlaceholderPage title={en.nav.sources} />} />
+            <Route path="import" element={<PlaceholderPage title={en.nav.manualImport} />} />
+            <Route path="settings" element={<PlaceholderPage title={en.nav.settings} />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

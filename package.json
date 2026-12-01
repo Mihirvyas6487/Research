@@ -1,0 +1,33 @@
+{
+  "name": "painradar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PainRadar — Private Pain-Point Mining Research Tool",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"@painradar/*\" dev",
+    "dev:server": "pnpm --filter @painradar/server dev",
+    "dev:worker": "pnpm --filter @painradar/worker dev",
+    "dev:web": "pnpm --filter @painradar/web dev",
+    "build": "pnpm --filter @painradar/shared build && pnpm -r --filter \"!@painradar/shared\" build",
+    "lint": "eslint . --ext .ts,.tsx --max-warnings=0",
+    "format": "prettier --write \"**/*.{ts,tsx,js,cjs,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,cjs,json,md,yml,yaml}\"",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "seed": "pnpm --filter @painradar/server seed"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.18.0",
+    "@typescript-eslint/parser": "^8.18.0",
+    "eslint": "^8.57.1",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

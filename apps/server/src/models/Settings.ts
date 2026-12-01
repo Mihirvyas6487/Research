@@ -1,0 +1,68 @@
+import mongoose, { Document, Schema } from 'mongoose';
+
+export interface ISettings extends Document {
+  singletonKey: string;
+  thresholds: {
+    signalScoreMin: number;
+    maxItemAgeDays: number;
+    clusterSimilarityMin: number;
+  };
+  signalPhrases: string[];
+  blocklistedCommunities: string[];
+  scoringWeights: {
+    distinctItems: number;
+    distinctSources: number;
+    avgPain: number;
+    recency: number;
+    willingnessToPay: number;
+  };
+  budgetCaps: {
+    dailyUsdCap: number;
+    maxInputChars: number;
+    maxOutputTokens: number;
+  };
+  retentionDays: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SettingsSchema = new Schema<ISettings>(
+  {
+    singletonKey: { type: String, required: true, unique: true, default: 'global' },
+    thresholds: {
+      signalScoreMin: { type: Number, default: 3.0 },
+      maxItemAgeDays: { type: Number, default: 30 },
+      clusterSimilarityMin: { type: Number, default: 0.78 },
+    },
+    signalPhrases: {
+      type: [String],
+      default: [
+        'is there a tool',
+        'how do you handle',
+        'frustrated with',
+        'alternative to',
+        'we do this manually',
+        'wish there was',
+        'anyone know a tool',
+        'wasting hours',
+      ],
+    },
+    blocklistedCommunities: { type: [String], default: [] },
+    scoringWeights: {
+      distinctItems: { type: Number, default: 0.3 },
+      distinctSources: { type: Number, default: 0.25 },
+      avgPain: { type: Number, default: 0.2 },
+      recency: { type: Number, default: 0.1 },
+      willingnessToPay: { type: Number, default: 0.15 },
+    },
+    budgetCaps: {
+      dailyUsdCap: { type: Number, default: 2.0 },
+      maxInputChars: { type: Number, default: 12000 },
+      maxOutputTokens: { type: Number, default: 1200 },
+    },
+    retentionDays: { type: Number, default: 180 },
+  },
+  { timestamps: true },
+);
+
+export const Settings = mongoose.model<ISettings>('Settings', SettingsSchema);
