@@ -73,14 +73,15 @@ The system is divided into **8 cohesive modules**, ordered to match the SRS Deli
 
 ---
 
-### Module 3: Manual Import & Stack Exchange Connector *(SRS Phase 2)*
-**Goal:** Enable zero-scraping manual ingestion (paste & CSV) and add the Stack Exchange connector with strict quota management.
+### Module 3: Manual Import, Google Sheets & Stack Exchange Connector *(SRS Phase 2)*
+**Goal:** Enable zero-scraping manual ingestion (paste & CSV), connect Google Sheets as a live data source, and add the Stack Exchange connector with strict quota management.
 
 - **Scope & Requirements:**
   - **Manual Import (`manual`):** Paste URL/raw text (`POST /items/import`) and CSV upload (`title, text, url, source_label, date`) feeding into the standard `items` + filter pipeline.
+  - **Google Sheets Connector (`googlesheets`):** Connect a Google Sheet (via Sheet URL/ID — supporting both public/link-shared CSV export and optional Service Account API v4 for private sheets) with columns `title, text, url, source_label, date`, scheduled or triggered via "Run now", feeding into the standard `items` + filter pipeline.
   - **Stack Exchange Connector (`stackexchange`):** API v2.3 with `STACKEXCHANGE_KEY`, site + optional tag targets, sorted by votes/activity + unanswered/low-answer, answers/comments for context, `backoff` field & `quota_remaining` tracking (auto-stop and resume next day), CC BY-SA license attribution + link back.
   - **Target & Health Enhancements (`FR-SRC-3`, `FR-SRC-5`):** Bulk target import (one per line), full Connector Health panel (last run, last error, quota remaining, 7-day count).
-  - **UI Pages:** Manual Import page, enhanced Sources & Targets health UI.
+  - **UI Pages:** Manual Import page (paste, CSV upload, and Google Sheet URL quick-import/connect), enhanced Sources & Targets health UI.
 
 ---
 
@@ -104,7 +105,7 @@ The system is divided into **8 cohesive modules**, ordered to match the SRS Deli
   - **Nightly Clustering (`FR-CLU-1` to `FR-CLU-4`):** Generate embeddings (configurable provider, or LLM-based grouping fallback), cosine similarity grouping, LLM-generated neutral title & 1-sentence summary (regenerated on new members), manual merge/split/rename.
   - **Explainable Scoring (`5.6`):** Configurable weighted `clusterScore` (distinct Items, distinct sources, avg pain level, recency, willingness-to-pay signals) with UI breakdown.
   - **Problem Log (`FR-LOG-1` to `FR-LOG-6`):** One-click promote from pain point/cluster or manual create; status workflow (`new -> shortlisted -> interviewing -> validated | rejected | parked`); 7-question scoring filter (1–5 each, ranked); comments/notes history; interview tracker.
-  - **Search & Export (`FR-SRCH-*`, `FR-EXP-1`, `FR-EXP-2`):** Full-text search across items/pain points/notes, saved searches, CSV/JSON/Google-Sheet-CSV export.
+  - **Search & Export (`FR-SRCH-*`, `FR-EXP-1`, `FR-EXP-2`):** Full-text search across items/pain points/notes, saved searches, CSV/JSON/Google-Sheet-CSV export, and optional push sync to a connected Google Sheet.
   - **UI Pages:** Clusters list & detail (cross-source timeline, score breakdown, merge/split), Problem Log (Kanban + table, 7-question form, interview tracker).
 
 ---

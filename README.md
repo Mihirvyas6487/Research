@@ -55,4 +55,6 @@ pnpm test
 ## Module Status
 
 - **Module 1 (Foundation & Workspace Auth):** Implemented (monorepo, shared Zod/i18n, Express auth + refresh rotation + CSRF + rate limit/lockout, worker bootstrap, React shell, Docker/Nginx/CI).
-- **Modules 2–8:** Pending (HN connector & filter, Manual/Stack Exchange, AI extraction, Clustering & Problem Log, Notifications & PWA, Reddit connector, Hardening & backups).
+- **Module 2 (Source Connectors, Scheduler & Signal Filtering — HN First):** Implemented (`packages/db`, pluggable `Connector` interface, `HackerNewsConnector` via Algolia API, deterministic `evaluateSignal` filter, BullMQ `fetch`/`filter` workers & scheduler, Sources/Targets/Items/Dashboard APIs, and Sources/Explore/Dashboard React pages).
+- **Module 3 (Manual Import, Google Sheets & Stack Exchange):** Implemented (RFC-4180 CSV parser, `GoogleSheetsConnector` via link-shared CSV export, `StackExchangeConnector` with `backoff`/`quota_remaining` & CC BY-SA attribution, `POST /items/import` paste/CSV, `POST /targets/bulk`, `ManualImportPage`, and enhanced Sources/Explore UI).
+- **Modules 4–8:** Pending (AI extraction, Clustering & Problem Log, Notifications & PWA, Reddit connector, Hardening & backups).

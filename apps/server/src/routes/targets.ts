@@ -1,5 +1,9 @@
 import { WatchTarget } from '@painradar/db';
-import { CreateWatchTargetSchema, UpdateWatchTargetSchema } from '@painradar/shared';
+import {
+  BulkCreateTargetsSchema,
+  CreateWatchTargetSchema,
+  UpdateWatchTargetSchema,
+} from '@painradar/shared';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
 import { getEnv } from '../config/env.js';
@@ -53,6 +57,37 @@ targetsRouter.post('/', validateBody(CreateWatchTargetSchema), async (req, res, 
       next(new AppError(409, 'DUPLICATE_TARGET', 'Watch target already exists for this source'));
       return;
     }
+    next(err);
+  }
+});
+
+targetsRouter.post('/bulk', validateBody(BulkCreateTargetsSchema), async (req, res, next) => {
+  try {
+    const { sourceName, type, lines, frequencyMinutes } = req.body as {
+      sourceName: string;
+      type: string;
+      lines: string;
+      frequencyMinutes: number;
+    };
+    const values = Array.from(
+      new Set(
+        lines
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean),
+      ),
+    );
+    let createdCount = 0;
+    for (const value of values) {
+      const result = await WatchTarget.updateOne(
+        { sourceName, value },
+        { $setOnInsert: { sourceName, type, value, enabled: true, frequencyMinutes } },
+        { upsert: true },
+      );
+      if (result.upsertedCount > 0) createdCount += 1;
+    }
+    res.status(201).json({ totalLines: values.length, createdCount });
+  } catch (err) {
     next(err);
   }
 });

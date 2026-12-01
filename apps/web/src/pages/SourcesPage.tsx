@@ -18,9 +18,11 @@ interface JobRunDto {
 
 export function SourcesPage() {
   const queryClient = useQueryClient();
+  const [sourceName, setSourceName] = useState<'hn' | 'stackexchange' | 'googlesheets'>('hn');
   const [type, setType] = useState<WatchTargetType>('keyword');
   const [value, setValue] = useState('');
   const [frequencyMinutes, setFrequencyMinutes] = useState(360);
+  const [bulkLines, setBulkLines] = useState('');
 
   const sourcesQuery = useQuery({
     queryKey: ['sources'],
@@ -52,7 +54,7 @@ export function SourcesPage() {
       apiFetch('/targets', {
         method: 'POST',
         body: JSON.stringify({
-          sourceName: 'hn',
+          sourceName,
           type,
           value,
           frequencyMinutes,
@@ -61,6 +63,23 @@ export function SourcesPage() {
       }),
     onSuccess: () => {
       setValue('');
+      void queryClient.invalidateQueries({ queryKey: ['targets'] });
+    },
+  });
+
+  const bulkCreate = useMutation({
+    mutationFn: () =>
+      apiFetch<{ totalLines: number; createdCount: number }>('/targets/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          sourceName,
+          type,
+          lines: bulkLines,
+          frequencyMinutes,
+        }),
+      }),
+    onSuccess: () => {
+      setBulkLines('');
       void queryClient.invalidateQueries({ queryKey: ['targets'] });
     },
   });
@@ -128,6 +147,9 @@ export function SourcesPage() {
             <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
               <div>Status: {src.lastStatus}</div>
               <div>Items (7d): {src.itemsLast7d ?? 0}</div>
+              {src.quota?.remaining !== undefined && (
+                <div>Quota remaining: {src.quota.remaining}</div>
+              )}
               <div>
                 Last run: {src.lastRunAt ? new Date(src.lastRunAt).toLocaleString() : 'Never'}
               </div>
@@ -138,9 +160,9 @@ export function SourcesPage() {
       </section>
 
       {/* Add Watch Target */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
-          Add Hacker News Watch Target
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Add Watch Target
         </h2>
         <form
           onSubmit={(e) => {
@@ -150,6 +172,22 @@ export function SourcesPage() {
           className="flex flex-wrap gap-3 items-end"
         >
           <div>
+            <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">Source</label>
+            <select
+              value={sourceName}
+              onChange={(e) => {
+                const next = e.target.value as 'hn' | 'stackexchange' | 'googlesheets';
+                setSourceName(next);
+                setType(next === 'stackexchange' ? 'site' : next === 'googlesheets' ? 'sheet' : 'keyword');
+              }}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="hn">Hacker News</option>
+              <option value="stackexchange">Stack Exchange</option>
+              <option value="googlesheets">Google Sheets</option>
+            </select>
+          </div>
+          <div>
             <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">Type</label>
             <select
               value={type}
@@ -157,17 +195,25 @@ export function SourcesPage() {
               className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             >
               <option value="keyword">Keyword</option>
-              <option value="tag">HN Tag (e.g. ask_hn)</option>
+              <option value="tag">HN Tag</option>
+              <option value="site">SE Site (:tags)</option>
+              <option value="sheet">Google Sheet URL</option>
             </select>
           </div>
           <div className="flex-1 min-w-[200px]">
             <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-              Query / Tag
+              Target Value
             </label>
             <input
               type="text"
               required
-              placeholder={type === 'tag' ? 'ask_hn' : 'is there a tool'}
+              placeholder={
+                sourceName === 'stackexchange'
+                  ? 'workplace or stackoverflow:saas'
+                  : sourceName === 'googlesheets'
+                    ? 'https://docs.google.com/spreadsheets/d/...'
+                    : 'is there a tool'
+              }
               value={value}
               onChange={(e) => setValue(e.target.value)}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
@@ -194,6 +240,34 @@ export function SourcesPage() {
             <Plus className="w-4 h-4" />
             Add Target
           </button>
+        </form>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (bulkLines.trim()) bulkCreate.mutate();
+          }}
+          className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2"
+        >
+          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+            Bulk Import Targets (one per line for {sourceName} / {type})
+          </label>
+          <div className="flex gap-2 items-start">
+            <textarea
+              rows={2}
+              value={bulkLines}
+              onChange={(e) => setBulkLines(e.target.value)}
+              placeholder="workplace&#10;startups&#10;money"
+              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+            />
+            <button
+              type="submit"
+              disabled={bulkCreate.isPending}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Bulk Add
+            </button>
+          </div>
         </form>
       </section>
 

@@ -16,6 +16,7 @@ const EnvSchema = z.object({
   SEED_USER_1_PASSWORD: z.string().min(12).optional(),
   SEED_USER_2_EMAIL: z.string().email().optional(),
   SEED_USER_2_PASSWORD: z.string().min(12).optional(),
+  STACKEXCHANGE_KEY: z.string().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

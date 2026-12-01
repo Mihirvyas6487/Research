@@ -20,7 +20,7 @@ const SourceSchema = new Schema<ISource>(
   {
     name: {
       type: String,
-      enum: ['hn', 'stackexchange', 'reddit', 'manual'],
+      enum: ['hn', 'stackexchange', 'reddit', 'manual', 'googlesheets'],
       required: true,
       unique: true,
     },

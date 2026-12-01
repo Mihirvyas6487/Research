@@ -49,11 +49,13 @@ export async function seedDatabase(): Promise<void> {
   );
   logger.info('Ensured singleton settings document');
 
-  await Source.updateOne(
-    { name: 'hn' },
-    { $setOnInsert: { name: 'hn', enabled: true, lastStatus: 'idle' } },
-    { upsert: true },
-  );
+  for (const name of ['hn', 'stackexchange', 'googlesheets', 'manual'] as const) {
+    await Source.updateOne(
+      { name },
+      { $setOnInsert: { name, enabled: true, lastStatus: 'idle' } },
+      { upsert: true },
+    );
+  }
 
   const defaultHnTargets = [
     { sourceName: 'hn', type: 'tag', value: 'ask_hn' },

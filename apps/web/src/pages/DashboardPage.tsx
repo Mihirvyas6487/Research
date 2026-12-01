@@ -83,6 +83,13 @@ export function DashboardPage() {
                 stroke="#0ea5e9"
                 strokeWidth={2}
               />
+              <Line
+                type="monotone"
+                dataKey="googlesheets"
+                name="Google Sheets"
+                stroke="#f59e0b"
+                strokeWidth={2}
+              />
               <Line type="monotone" dataKey="manual" name="Manual" stroke="#10b981" strokeWidth={2} />
             </LineChart>
           </ResponsiveContainer>

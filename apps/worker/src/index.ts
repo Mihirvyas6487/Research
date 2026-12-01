@@ -3,7 +3,9 @@ import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
 import mongoose from 'mongoose';
 import pino from 'pino';
+import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
+import { StackExchangeConnector } from './connectors/stackexchange.js';
 import type { Connector } from './connectors/types.js';
 import { processFetchJob, type FetchJobPayload } from './jobs/fetchJob.js';
 import { processFilterJob, type FilterJobPayload } from './jobs/filterJob.js';
@@ -36,7 +38,11 @@ async function main(): Promise<void> {
 
   const connectors = new Map<string, Connector>();
   const hnConnector = new HackerNewsConnector({ redis });
+  const seConnector = new StackExchangeConnector();
+  const sheetsConnector = new GoogleSheetsConnector();
   connectors.set(hnConnector.name, hnConnector);
+  connectors.set(seConnector.name, seConnector);
+  connectors.set(sheetsConnector.name, sheetsConnector);
 
   const fetchWorker = new Worker<FetchJobPayload>(
     'fetch',

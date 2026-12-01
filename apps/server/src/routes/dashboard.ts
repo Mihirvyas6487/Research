@@ -66,7 +66,14 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
 
     const byDate = new Map<
       string,
-      { date: string; hn: number; stackexchange: number; reddit: number; manual: number }
+      {
+        date: string;
+        hn: number;
+        stackexchange: number;
+        reddit: number;
+        manual: number;
+        googlesheets: number;
+      }
     >();
 
     for (const row of rows) {
@@ -77,8 +84,9 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
         stackexchange: 0,
         reddit: 0,
         manual: 0,
+        googlesheets: 0,
       };
-      const src = row._id.source as 'hn' | 'stackexchange' | 'reddit' | 'manual';
+      const src = row._id.source as 'hn' | 'stackexchange' | 'reddit' | 'manual' | 'googlesheets';
       if (src in entry) {
         entry[src] = row.count;
       }

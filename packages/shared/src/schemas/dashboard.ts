@@ -15,4 +15,5 @@ export interface TimeseriesPointDto {
   stackexchange: number;
   reddit: number;
   manual: number;
+  googlesheets: number;
 }

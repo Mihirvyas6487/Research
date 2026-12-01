@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { LoginPage } from './pages/LoginPage';
+import { ManualImportPage } from './pages/ManualImportPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { AuthProvider, useAuth } from './store/auth';
@@ -44,7 +45,7 @@ export function App() {
             <Route path="problem-log" element={<PlaceholderPage title={en.nav.problemLog} />} />
             <Route path="notifications" element={<PlaceholderPage title={en.nav.notifications} />} />
             <Route path="sources" element={<SourcesPage />} />
-            <Route path="import" element={<PlaceholderPage title={en.nav.manualImport} />} />
+            <Route path="import" element={<ManualImportPage />} />
             <Route path="settings" element={<PlaceholderPage title={en.nav.settings} />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

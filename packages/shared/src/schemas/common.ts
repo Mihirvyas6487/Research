@@ -18,5 +18,11 @@ export const CursorPaginationQuerySchema = z.object({
 });
 export type CursorPaginationQuery = z.infer<typeof CursorPaginationQuerySchema>;
 
-export const SourceNameSchema = z.enum(['hn', 'stackexchange', 'reddit', 'manual']);
+export const SourceNameSchema = z.enum([
+  'hn',
+  'stackexchange',
+  'reddit',
+  'manual',
+  'googlesheets',
+]);
 export type SourceName = z.infer<typeof SourceNameSchema>;

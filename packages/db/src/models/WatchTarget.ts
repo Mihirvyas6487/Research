@@ -17,12 +17,12 @@ const WatchTargetSchema = new Schema<IWatchTarget>(
   {
     sourceName: {
       type: String,
-      enum: ['hn', 'stackexchange', 'reddit', 'manual'],
+      enum: ['hn', 'stackexchange', 'reddit', 'manual', 'googlesheets'],
       required: true,
     },
     type: {
       type: String,
-      enum: ['keyword', 'tag', 'site', 'subreddit'],
+      enum: ['keyword', 'tag', 'site', 'subreddit', 'sheet'],
       required: true,
     },
     value: { type: String, required: true, trim: true },

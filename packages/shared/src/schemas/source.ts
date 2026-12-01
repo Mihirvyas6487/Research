@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SourceNameSchema } from './common.js';
 
-export const WatchTargetTypeSchema = z.enum(['keyword', 'tag', 'site', 'subreddit']);
+export const WatchTargetTypeSchema = z.enum(['keyword', 'tag', 'site', 'subreddit', 'sheet']);
 export type WatchTargetType = z.infer<typeof WatchTargetTypeSchema>;
 
 export const CreateWatchTargetSchema = z.object({
@@ -25,6 +25,14 @@ export const UpdateSourceSchema = z.object({
   config: z.record(z.unknown()).optional(),
 });
 export type UpdateSourceInput = z.infer<typeof UpdateSourceSchema>;
+
+export const BulkCreateTargetsSchema = z.object({
+  sourceName: SourceNameSchema,
+  type: WatchTargetTypeSchema,
+  lines: z.string().trim().min(1, 'At least one target line is required'),
+  frequencyMinutes: z.coerce.number().int().min(60).max(10080).default(360),
+});
+export type BulkCreateTargetsInput = z.infer<typeof BulkCreateTargetsSchema>;
 
 export interface SourceDto {
   name: string;

@@ -2,6 +2,13 @@ import request from 'supertest';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { signAccessToken } from '../utils/tokens.js';
 
+vi.mock('bullmq', () => ({
+  Queue: vi.fn().mockImplementation(() => ({
+    add: vi.fn(async () => ({ id: 'job-1' })),
+    close: vi.fn(async () => undefined),
+  })),
+}));
+
 vi.mock('../config/db.js', () => ({
   connectMongo: vi.fn(),
   disconnectMongo: vi.fn(),
@@ -60,6 +67,7 @@ vi.mock('@painradar/db', () => ({
       }),
     })),
     countDocuments: vi.fn(async () => 1),
+    updateOne: vi.fn(async () => ({ upsertedCount: 1 })),
   },
   Item: {
     find: vi.fn(() => ({
@@ -69,6 +77,10 @@ vi.mock('@painradar/db', () => ({
         }),
       }),
     })),
+    findOne: vi.fn(() => ({
+      lean: async () => null,
+    })),
+    create: vi.fn(async (doc: Record<string, unknown>) => ({ _id: '507f1f77bcf86cd799439044', ...doc })),
     countDocuments: vi.fn(async () => 1),
     aggregate: vi.fn(async () => [{ _id: 'hn', count: 1 }]),
   },
@@ -119,5 +131,32 @@ describe('Module 2 API Routes', () => {
       .set('Authorization', authHeader);
     expect(dashRes.status).toBe(200);
     expect(dashRes.body.itemsLast7d).toBe(1);
+  });
+
+  it('imports manual paste and CSV items and bulk-creates watch targets', async () => {
+    const pasteRes = await request(app)
+      .post('/api/v1/items/import')
+      .set('Authorization', authHeader)
+      .send({
+        mode: 'paste',
+        title: 'G2 Review Pain',
+        text: 'We do this manually every week because export is broken.',
+        sourceLabel: 'G2',
+      });
+    expect(pasteRes.status).toBe(201);
+    expect(pasteRes.body.createdCount).toBe(1);
+
+    const bulkRes = await request(app)
+      .post('/api/v1/targets/bulk')
+      .set('Authorization', authHeader)
+      .send({
+        sourceName: 'stackexchange',
+        type: 'site',
+        lines: 'workplace\nstartups',
+        frequencyMinutes: 360,
+      });
+    expect(bulkRes.status).toBe(201);
+    expect(bulkRes.body.totalLines).toBe(2);
+    expect(bulkRes.body.createdCount).toBe(2);
   });
 });

@@ -58,6 +58,7 @@ export function ExplorePage() {
           <option value="">All sources</option>
           <option value="hn">Hacker News</option>
           <option value="stackexchange">Stack Exchange</option>
+          <option value="googlesheets">Google Sheets</option>
           <option value="manual">Manual</option>
         </select>
         <select
@@ -132,15 +133,22 @@ export function ExplorePage() {
                                 </span>
                               ))}
                             </div>
-                            <a
-                              href={item.url}
-                              target="_blank"
-                              rel="noreferrer noopener"
-                              className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
-                            >
-                              View original source
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
+                            <div className="flex items-center gap-2">
+                              {item.license && (
+                                <span className="rounded bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                                  {item.license}
+                                </span>
+                              )}
+                              <a
+                                href={item.url}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                              >
+                                View original source
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
                           </div>
                           {item.body && (
                             <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">

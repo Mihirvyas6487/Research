@@ -36,7 +36,7 @@ const ItemSchema = new Schema<IItem>(
   {
     source: {
       type: String,
-      enum: ['hn', 'stackexchange', 'reddit', 'manual'],
+      enum: ['hn', 'stackexchange', 'reddit', 'manual', 'googlesheets'],
       required: true,
     },
     externalId: { type: String, required: true },
