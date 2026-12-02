@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { AuthUser, LoginResponse } from '@painradar/shared';
-import { apiFetch, getCsrfTokenFromCookie, setAccessToken } from '../api/client';
+import { apiFetch, getCsrfTokenFromCookie, setAccessToken, setOnAuthExpired } from '../api/client';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -14,6 +14,14 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    setOnAuthExpired(() => {
+      setAccessToken(null);
+      setUser(null);
+    });
+    return () => setOnAuthExpired(null);
+  }, []);
 
   useEffect(() => {
     let active = true;

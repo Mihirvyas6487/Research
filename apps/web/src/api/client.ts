@@ -1,5 +1,10 @@
 let inMemoryAccessToken: string | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
+let onAuthExpiredHandler: (() => void) | null = null;
+
+export function setOnAuthExpired(handler: (() => void) | null): void {
+  onAuthExpiredHandler = handler;
+}
 
 export function setAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
@@ -72,6 +77,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
         headers,
         credentials: 'include',
       });
+    } else if (onAuthExpiredHandler) {
+      onAuthExpiredHandler();
     }
   }
 
