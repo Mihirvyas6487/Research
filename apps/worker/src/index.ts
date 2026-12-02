@@ -25,15 +25,19 @@ const logger = pino({
   level: process.env.LOG_LEVEL || 'info',
 });
 
-async function main(): Promise<void> {
+export async function startWorker(options?: {
+  skipMongoConnect?: boolean;
+}): Promise<() => Promise<void>> {
   const mongoUri = process.env.MONGO_URI;
   const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
   if (!mongoUri) {
     throw new Error('MONGO_URI is required for worker');
   }
 
-  await mongoose.connect(mongoUri);
-  logger.info('Worker connected to MongoDB');
+  if (!options?.skipMongoConnect && mongoose.connection.readyState !== 1) {
+    await mongoose.connect(mongoUri);
+    logger.info('Worker connected to MongoDB');
+  }
 
   const redis = new Redis(redisUrl, { maxRetriesPerRequest: null });
   await redis.ping();
@@ -150,8 +154,8 @@ async function main(): Promise<void> {
   const summary = getWorkerSummary(new Date());
   logger.info({ queues: summary.queues }, 'PainRadar worker ready');
 
-  const shutdown = async (signal: string) => {
-    logger.info({ signal }, 'Shutting down worker');
+  return async () => {
+    logger.info('Shutting down worker');
     clearInterval(schedulerInterval);
     await fetchWorker.close();
     await filterWorker.close();
@@ -168,15 +172,30 @@ async function main(): Promise<void> {
     await digestQueue.close();
     await retentionQueue.close();
     await redis.quit();
-    await mongoose.disconnect();
-    process.exit(0);
+    if (!options?.skipMongoConnect) {
+      await mongoose.disconnect();
+    }
   };
-
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
-main().catch((err) => {
-  logger.error({ err }, 'Fatal worker startup error');
-  process.exit(1);
-});
+const isDirectRun =
+  typeof process !== 'undefined' &&
+  process.argv[1] &&
+  (process.argv[1].endsWith('index.ts') || process.argv[1].endsWith('index.js'));
+
+if (isDirectRun) {
+  startWorker()
+    .then((stopWorker) => {
+      const shutdown = async (signal: string) => {
+        logger.info({ signal }, 'Received shutdown signal');
+        await stopWorker();
+        process.exit(0);
+      };
+      process.on('SIGINT', () => void shutdown('SIGINT'));
+      process.on('SIGTERM', () => void shutdown('SIGTERM'));
+    })
+    .catch((err) => {
+      logger.error({ err }, 'Fatal worker startup error');
+      process.exit(1);
+    });
+}

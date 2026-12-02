@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: painradar-api
+    runtime: node
+    plan: free
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @painradar/shared build && pnpm --filter @painradar/db build && pnpm --filter @painradar/worker build && pnpm --filter @painradar/server build
+    startCommand: node apps/server/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '4000'
+      - key: RUN_WORKER
+        value: 'true'
+      - key: MONGO_URI
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: SEED_USER_1_EMAIL
+        sync: false
+      - key: SEED_USER_1_PASSWORD
+        sync: false
+      - key: SEED_USER_2_EMAIL
+        sync: false
+      - key: SEED_USER_2_PASSWORD
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: claude-haiku-5-5
+      - key: LLM_DAILY_BUDGET_USD
+        value: '2'
+      - key: STACKEXCHANGE_KEY
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false

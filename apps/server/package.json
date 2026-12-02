@@ -16,6 +16,7 @@
     "@bull-board/express": "^6.5.3",
     "@painradar/db": "workspace:*",
     "@painradar/shared": "workspace:*",
+    "@painradar/worker": "workspace:*",
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.34.3",
     "cookie-parser": "^1.4.7",

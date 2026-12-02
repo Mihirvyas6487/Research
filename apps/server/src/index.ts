@@ -1,3 +1,4 @@
+import { startWorker } from '@painradar/worker';
 import { createApp } from './app.js';
 import { connectMongo, disconnectMongo } from './config/db.js';
 import { getEnv } from './config/env.js';
@@ -12,6 +13,12 @@ async function main(): Promise<void> {
     await redis.connect();
   }
 
+  let stopWorker: (() => Promise<void>) | null = null;
+  if (process.env.RUN_WORKER === 'true') {
+    stopWorker = await startWorker({ skipMongoConnect: true });
+    logger.info('Combined mode: BullMQ worker started inside API server process');
+  }
+
   const app = createApp();
   const server = app.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV }, 'PainRadar API server listening');
@@ -19,6 +26,9 @@ async function main(): Promise<void> {
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down API server');
+    if (stopWorker) {
+      await stopWorker();
+    }
     server.close(async () => {
       await disconnectMongo();
       await closeRedis();

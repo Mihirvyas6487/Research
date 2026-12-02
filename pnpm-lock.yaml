@@ -47,6 +47,9 @@ importers:
       '@painradar/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@painradar/worker':
+        specifier: workspace:*
+        version: link:../worker
       bcryptjs:
         specifier: ^2.4.3
         version: 2.4.3
