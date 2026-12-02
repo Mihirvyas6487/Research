@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SourceNameSchema } from './common.js';
 
-export const WatchTargetTypeSchema = z.enum(['keyword', 'tag', 'site', 'subreddit', 'sheet']);
+export const WatchTargetTypeSchema = z.enum(['keyword', 'tag', 'site', 'sheet']);
 export type WatchTargetType = z.infer<typeof WatchTargetTypeSchema>;
 
 export const CreateWatchTargetSchema = z.object({

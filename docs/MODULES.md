@@ -8,7 +8,9 @@
 
 ## 1. Executive Summary & Architectural Principles
 
-PainRadar is a private, read-only pain-point mining research platform. It ingests public discussions from **Hacker News**, **Stack Exchange**, **Reddit** (feature-flagged), and **Manual Imports**, filters them deterministically using signal phrases and engagement metrics, extracts structured pain points via **Anthropic Claude** with strict verbatim evidence verification, clusters recurring problems, and feeds a human-curated **Problem Log** with 7-criteria scoring, notifications, and exports.
+PainRadar is a private, read-only pain-point mining research platform. It ingests public discussions from **Hacker News**, **Stack Exchange**, **Google Sheets**, and **Manual Imports** (including manually pasted **Reddit** threads), filters them deterministically using signal phrases and engagement metrics, extracts structured pain points via **Anthropic Claude** with strict verbatim evidence verification, clusters recurring problems, and feeds a human-curated **Problem Log** with 7-criteria scoring, notifications, and exports.
+
+> **SRS Revision Note (Reddit API — Sections 2.3, 4.3, 10, 13, Phase 6):** Public Reddit API access is **not available** (Reddit stopped accepting public API access requests). Phase 6 (automated Reddit connector) and `REDDIT_*` environment variables have been deleted; revisit only if Reddit opens a path. Reddit remains supported as a **manual source** via Manual Import (SRS 4.4).
 
 ### Non-Negotiable Guiding Principles
 1. **Read-only & Compliant:** Zero writes/posts/votes on external platforms. Strict adherence to API terms, rate limits, and attribution (e.g., Stack Exchange CC BY-SA).
@@ -38,7 +40,7 @@ painradar/
 
 ## 3. Project Module Breakdown
 
-The system is divided into **8 cohesive modules**, ordered to match the SRS Delivery Plan (Section 14) so each module runs end-to-end before the next begins.
+The system is divided into **7 active modules**, ordered to match the SRS Delivery Plan (Section 14) so each module runs end-to-end before the next begins. *(SRS Phase 6 / Reddit Connector deleted — Reddit API access is not available; revisit only if Reddit opens a path.)*
 
 ---
 
@@ -77,7 +79,7 @@ The system is divided into **8 cohesive modules**, ordered to match the SRS Deli
 **Goal:** Enable zero-scraping manual ingestion (paste & CSV), connect Google Sheets as a live data source, and add the Stack Exchange connector with strict quota management.
 
 - **Scope & Requirements:**
-  - **Manual Import (`manual`):** Paste URL/raw text (`POST /items/import`) and CSV upload (`title, text, url, source_label, date`) feeding into the standard `items` + filter pipeline.
+  - **Manual Import (`manual`):** Paste URL/raw text (`POST /items/import`) — including Reddit threads read manually — and CSV upload (`title, text, url, source_label, date`) feeding into the standard `items` + filter pipeline.
   - **Google Sheets Connector (`googlesheets`):** Connect a Google Sheet (via Sheet URL/ID — supporting both public/link-shared CSV export and optional Service Account API v4 for private sheets) with columns `title, text, url, source_label, date`, scheduled or triggered via "Run now", feeding into the standard `items` + filter pipeline.
   - **Stack Exchange Connector (`stackexchange`):** API v2.3 with `STACKEXCHANGE_KEY`, site + optional tag targets, sorted by votes/activity + unanswered/low-answer, answers/comments for context, `backoff` field & `quota_remaining` tracking (auto-stop and resume next day), CC BY-SA license attribution + link back.
   - **Target & Health Enhancements (`FR-SRC-3`, `FR-SRC-5`):** Bulk target import (one per line), full Connector Health panel (last run, last error, quota remaining, 7-day count).
@@ -122,16 +124,6 @@ The system is divided into **8 cohesive modules**, ordered to match the SRS Deli
 
 ---
 
-### Module 7: Reddit Connector *(SRS Phase 6)*
-**Goal:** Integrate the official Reddit API behind a feature flag once API approval is granted.
-
-- **Scope & Requirements:**
-  - **Feature Flag:** `REDDIT_ENABLED=false` by default; system runs fully without it.
-  - **Reddit Connector (`reddit`):** OAuth2 (`https://oauth.reddit.com`), read-only scope, subreddit targets (`top` past month, `new`), descriptive User-Agent, respect `429` & `Retry-After`, exponential backoff with jitter, < 100 req/min cap.
-  - Reuses the exact `NormalizedItem` schema, filter, extraction, and clustering pipeline.
-
----
-
 ### Module 8: Production Hardening, Backups & Retention *(SRS Phase 7)*
 **Goal:** Ensure production reliability, data lifecycle compliance, performance at scale, and operational documentation.
 
@@ -151,7 +143,6 @@ flowchart TD
     M2 --> M4["Module 4: AI Extraction & Cost Controls"]
     M4 --> M5["Module 5: Clustering, Scoring & Problem Log"]
     M5 --> M6["Module 6: Notifications, Digest & PWA"]
-    M2 --> M7["Module 7: Reddit Connector (Flagged)"]
     M5 --> M8["Module 8: Hardening, Backups & Retention"]
     M6 --> M8
 ```

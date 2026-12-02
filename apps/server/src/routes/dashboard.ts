@@ -152,7 +152,6 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
         date: string;
         hn: number;
         stackexchange: number;
-        reddit: number;
         manual: number;
         googlesheets: number;
       }
@@ -164,11 +163,10 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
         date,
         hn: 0,
         stackexchange: 0,
-        reddit: 0,
         manual: 0,
         googlesheets: 0,
       };
-      const src = row._id.source as 'hn' | 'stackexchange' | 'reddit' | 'manual' | 'googlesheets';
+      const src = row._id.source as 'hn' | 'stackexchange' | 'manual' | 'googlesheets';
       if (src in entry) {
         entry[src] = row.count;
       }

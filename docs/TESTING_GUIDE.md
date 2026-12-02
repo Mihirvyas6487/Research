@@ -59,14 +59,14 @@ pnpm typecheck
 # Lint all TypeScript / React files (zero warnings allowed)
 pnpm lint
 
-# Run all 17 Vitest test files (41 tests)
+# Run all 16 Vitest test files (38 tests)
 pnpm test
 
 # Build production web bundle
 pnpm --filter @painradar/web build
 ```
 
-### Automated Test Inventory (41 Tests across 17 Files)
+### Automated Test Inventory (38 Tests across 16 Files)
 
 | Package | Test File | Tests | What It Verifies |
 | :--- | :--- | :---: | :--- |
@@ -84,7 +84,6 @@ pnpm --filter @painradar/web build
 | `worker` | `src/__tests__/extractJob.test.ts` | 2 | Daily USD cap queue pause, JSON repair retry + evidence filtering |
 | `worker` | `src/__tests__/clustering.test.ts` | 2 | Token-vector cosine similarity, explainable `computeClusterScore()` |
 | `worker` | `src/__tests__/notify.test.ts` | 2 | Midnight wrap-around quiet hours, HTTP `410` subscription cleanup |
-| `worker` | `src/__tests__/reddit.test.ts` | 3 | `REDDIT_ENABLED` flag guard, subreddit mode parsing, `429` `Retry-After` backoff & author stripping |
 | `worker` | `src/__tests__/retention.test.ts` | 1 | Raw `Item` pruning older than `retentionDays` |
 | `web` | `src/__tests__/client.test.ts` | 1 | In-memory access token storage & clearing |
 
@@ -149,10 +148,10 @@ pnpm --filter @painradar/web build
 
 ### Module 3: Manual Import, Google Sheets & Stack Exchange
 
-#### TC-06: Manual Paste & CSV Import
+#### TC-06: Manual Paste & CSV Import (Including Reddit Threads)
 - **Steps:**
   1. Navigate to **Manual Import** (`/import`).
-  2. On **Paste Text / URL**, enter Title `"Shopify sync pain"`, Source Label `"G2"`, and Text `"We do this manually every week because the CSV export breaks on refunds."`, then submit.
+  2. On **Paste Text / URL**, enter Title `"Shopify sync pain"`, Source Label `"Reddit (r/SaaS)"`, and Text `"We do this manually every week because the CSV export breaks on refunds."`, then submit.
   3. Submit the exact same text a second time.
   4. Switch to **CSV Upload**, paste:
      ```csv
@@ -232,16 +231,6 @@ pnpm --filter @painradar/web build
   4. Click the OS/browser push notification when it arrives.
   5. Go to **Notifications** (`/notifications`), toggle an alert rule, and click **Mark all read**.
 - **Expected:** Test push notification displays; clicking it focuses/navigates to `/notifications`; unread badge in sidebar clears when marked read.
-
----
-
-### Module 7: Feature-Flagged Reddit Connector
-
-#### TC-13: Reddit Disabled by Default & Optional Activation
-- **Steps:**
-  1. With `REDDIT_ENABLED=false` (default), verify **Sources & Targets** shows `reddit` as `Disabled` and other sources run normally.
-  2. *(Optional, once Reddit API keys are approved)* Set `REDDIT_ENABLED=true`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, and `REDDIT_USER_AGENT` in `.env`, enable `reddit` in `/sources`, add a `subreddit` target (e.g. `SaaS:top`), and click **Run now**.
-- **Expected:** Disabled state causes zero errors; enabled state ingests subreddit posts with `r/<subreddit>` community label and zero author names.
 
 ---
 

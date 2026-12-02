@@ -69,8 +69,8 @@ export function ManualImportPage() {
           Manual Import & Google Sheets
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Ingest G2/Shopify reviews, Upwork posts, CSVs, or connect a live Google Sheet without
-          scraping.
+          Paste Reddit threads, G2/Shopify reviews, Upwork posts, CSVs, or connect a live Google
+          Sheet for your private research.
         </p>
       </header>
 
@@ -145,7 +145,7 @@ export function ManualImportPage() {
                 type="text"
                 value={sourceLabel}
                 onChange={(e) => setSourceLabel(e.target.value)}
-                placeholder="e.g. G2, Upwork, Shopify App Store"
+                placeholder="e.g. Reddit (r/SaaS), G2, Upwork, Shopify App Store"
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
               />
             </div>

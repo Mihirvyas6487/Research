@@ -5,7 +5,6 @@ import mongoose from 'mongoose';
 import pino from 'pino';
 import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
-import { RedditConnector } from './connectors/reddit.js';
 import { StackExchangeConnector } from './connectors/stackexchange.js';
 import type { Connector } from './connectors/types.js';
 import { processClusterJob } from './jobs/clusterJob.js';
@@ -53,11 +52,9 @@ async function main(): Promise<void> {
   const hnConnector = new HackerNewsConnector({ redis });
   const seConnector = new StackExchangeConnector();
   const sheetsConnector = new GoogleSheetsConnector();
-  const redditConnector = new RedditConnector({ redis });
   connectors.set(hnConnector.name, hnConnector);
   connectors.set(seConnector.name, seConnector);
   connectors.set(sheetsConnector.name, sheetsConnector);
-  connectors.set(redditConnector.name, redditConnector);
 
   const fetchWorker = new Worker<FetchJobPayload>(
     'fetch',

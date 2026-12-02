@@ -56,11 +56,7 @@ export async function seedDatabase(): Promise<void> {
       { upsert: true },
     );
   }
-  await Source.updateOne(
-    { name: 'reddit' },
-    { $setOnInsert: { name: 'reddit', enabled: false, lastStatus: 'idle' } },
-    { upsert: true },
-  );
+  await Source.deleteOne({ name: 'reddit' });
 
   const defaultHnTargets = [
     { sourceName: 'hn', type: 'tag', value: 'ask_hn' },

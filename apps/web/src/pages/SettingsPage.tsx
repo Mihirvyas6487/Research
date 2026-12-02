@@ -491,7 +491,6 @@ export function SettingsPage() {
               <option value="hn">hn</option>
               <option value="stackexchange">stackexchange</option>
               <option value="googlesheets">googlesheets</option>
-              <option value="reddit">reddit</option>
               <option value="manual">manual</option>
             </select>
           </div>
