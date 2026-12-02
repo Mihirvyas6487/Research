@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://REPLACE_WITH_YOUR_RENDER_APP.onrender.com/api/:path*"
+      "destination": "https://painradar-api-xye4.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
