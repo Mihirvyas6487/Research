@@ -16,6 +16,7 @@ import { authRouter } from './routes/auth.js';
 import { clustersRouter } from './routes/clusters.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { exportRouter } from './routes/export.js';
+import { goldenSetRouter } from './routes/goldenSet.js';
 import { healthRouter } from './routes/health.js';
 import { itemsRouter } from './routes/items.js';
 import { jobsRouter } from './routes/jobs.js';
@@ -63,6 +64,7 @@ export function createApp(options?: { enableBullBoard?: boolean }): Express {
   app.use('/api/v1/search', searchRouter);
   app.use('/api/v1/saved-searches', savedSearchesRouter);
   app.use('/api/v1/export', exportRouter);
+  app.use('/api/v1/golden-set', goldenSetRouter);
   app.use('/api/v1/notifications', notificationsRouter);
   app.use('/api/v1/alert-rules', alertRulesRouter);
   app.use('/api/v1/push', pushRouter);

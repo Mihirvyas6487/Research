@@ -1,6 +1,9 @@
 import { AuditLog, LlmUsage, Settings } from '@painradar/db';
 import { UpdateSettingsSchema, type UpdateSettingsInput } from '@painradar/shared';
+import { getPacificDateKey, PAUSE_REASON_KEY, PAUSE_UNTIL_KEY } from '@painradar/worker';
 import { Router, type Router as ExpressRouter } from 'express';
+import { getEnv } from '../config/env.js';
+import { getRedis } from '../config/redis.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 
@@ -42,6 +45,11 @@ settingsRouter.patch('/', validateBody(UpdateSettingsSchema), async (req: Authen
     if (body.blocklistedCommunities !== undefined) {
       setOps.blocklistedCommunities = body.blocklistedCommunities;
     }
+    if (body.llmTier !== undefined) setOps.llmTier = body.llmTier;
+    if (body.llmModels?.extraction !== undefined) {
+      setOps['llmModels.extraction'] = body.llmModels.extraction;
+    }
+    if (body.geminiLimits !== undefined) setOps.geminiLimits = body.geminiLimits;
     if (body.retentionDays !== undefined) setOps.retentionDays = body.retentionDays;
 
     const updated = await Settings.findOneAndUpdate(
@@ -64,8 +72,10 @@ settingsRouter.patch('/', validateBody(UpdateSettingsSchema), async (req: Authen
 
 llmRouter.get('/usage', async (_req, res, next) => {
   try {
-    const todayDate = new Date().toISOString().slice(0, 10);
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const env = getEnv();
+    const todayDate = getPacificDateKey();
+    const sevenDaysAgo = getPacificDateKey(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
+    const redis = getRedis(env.REDIS_URL);
 
     const [settings, todayAgg, weekAgg] = await Promise.all([
       Settings.findOne({ singletonKey: 'global' }).lean(),
@@ -90,6 +100,17 @@ llmRouter.get('/usage', async (_req, res, next) => {
       ]),
     ]);
 
+    const activeModel =
+      settings?.llmModels?.extraction?.trim() || env.LLM_MODEL?.trim() || 'unconfigured';
+    const rpdKey = `llm:rpd:${activeModel}:${todayDate}`;
+    const [rawRpd, pausedUntil, pausedReason] = await redis.mget(
+      rpdKey,
+      PAUSE_UNTIL_KEY,
+      PAUSE_REASON_KEY,
+    );
+    const modelLimit =
+      settings?.geminiLimits?.[activeModel] ?? settings?.geminiLimits?.default;
+
     res.json({
       todayDate,
       todayCostUsd: Number((todayAgg[0]?.cost ?? 0).toFixed(4)),
@@ -97,6 +118,11 @@ llmRouter.get('/usage', async (_req, res, next) => {
       todayInputTokens: todayAgg[0]?.inputTokens ?? 0,
       todayOutputTokens: todayAgg[0]?.outputTokens ?? 0,
       last7dCostUsd: Number((weekAgg[0]?.cost ?? 0).toFixed(4)),
+      todayRequests: rawRpd ? Number.parseInt(rawRpd, 10) || 0 : 0,
+      dailyRequestLimit: modelLimit?.rpd ?? 20,
+      model: activeModel,
+      pausedUntil: pausedUntil || null,
+      pausedReason: pausedReason || null,
     });
   } catch (err) {
     next(err);

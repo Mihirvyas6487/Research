@@ -53,7 +53,8 @@ describe('StackExchangeConnector', () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.license).toBe('CC BY-SA 4.0');
     expect(items[0]?.communityLabel).toBe('workplace');
-    expect(JSON.stringify(items[0])).not.toContain('se_author_should_not_appear');
+    expect(items[0]?.isPrivate).toBe(false);
+    expect(items[0]?.authorHandle).toBe('se_author_should_not_appear');
   });
 
   it('stops when quota_remaining is nearly exhausted', async () => {

@@ -6,6 +6,8 @@ export * from './models/Source.js';
 export * from './models/WatchTarget.js';
 export * from './models/Item.js';
 export * from './models/PainPoint.js';
+export * from './models/PainRecord.js';
+export * from './models/GoldenTestMapping.js';
 export * from './models/LlmUsage.js';
 export * from './models/Cluster.js';
 export * from './models/ProblemLogEntry.js';

@@ -4,6 +4,7 @@ export * from './schemas/source.js';
 export * from './schemas/item.js';
 export * from './schemas/import.js';
 export * from './schemas/painPoint.js';
+export * from './schemas/painRecord.js';
 export * from './schemas/cluster.js';
 export * from './schemas/problemLog.js';
 export * from './schemas/notification.js';

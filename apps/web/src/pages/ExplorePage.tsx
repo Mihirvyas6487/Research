@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ItemDto } from '@painradar/shared';
+import type { ItemDto, PainRecordDto } from '@painradar/shared';
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles } from 'lucide-react';
 import { apiFetch } from '../api/client';
 
@@ -20,6 +20,7 @@ interface ItemDetailResponse {
     payingSignal: string;
     evidenceQuote: string;
   }>;
+  painRecords?: PainRecordDto[];
 }
 
 export function ExplorePage() {
@@ -27,6 +28,7 @@ export function ExplorePage() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
+  const [needsReview, setNeedsReview] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const detailQuery = useQuery({
@@ -72,13 +74,14 @@ export function ExplorePage() {
   });
 
   const itemsQuery = useInfiniteQuery({
-    queryKey: ['items', q, status, source],
+    queryKey: ['items', q, status, source, needsReview],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ limit: '25' });
       if (q.trim()) params.set('q', q.trim());
       if (status) params.set('status', status);
       if (source) params.set('source', source);
+      if (needsReview) params.set('needsReview', 'true');
       if (pageParam) params.set('cursor', pageParam);
       return apiFetch<ItemsPageResponse>(`/items?${params.toString()}`);
     },
@@ -128,6 +131,15 @@ export function ExplorePage() {
           <option value="extracted">Extracted</option>
           <option value="new">New</option>
         </select>
+        <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={needsReview}
+            onChange={(e) => setNeedsReview(e.target.checked)}
+            className="rounded border-slate-300"
+          />
+          Needs review
+        </label>
       </div>
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -218,6 +230,53 @@ export function ExplorePage() {
                             <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
                               {item.body}
                             </p>
+                          )}
+                          {detailQuery.data?.painRecords && detailQuery.data.painRecords.length > 0 && (
+                            <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
+                              <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                                Extraction v2 Records
+                              </div>
+                              {detailQuery.data.painRecords.map((rec) => (
+                                <div
+                                  key={rec.id}
+                                  className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-3 space-y-1.5"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                                        {rec.authorHandle || rec.authorLabel}
+                                      </span>
+                                      <span>· gen {rec.generation}</span>
+                                      {rec.isLatest ? (
+                                        <span className="rounded bg-indigo-100 dark:bg-indigo-950 px-1.5 py-0.5 text-[10px] text-indigo-700 dark:text-indigo-300">
+                                          latest
+                                        </span>
+                                      ) : (
+                                        <span className="rounded bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 text-[10px]">
+                                          archived
+                                        </span>
+                                      )}
+                                      {rec.quoteVerified ? (
+                                        <span className="rounded bg-emerald-100 dark:bg-emerald-950 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                                          quote verified
+                                        </span>
+                                      ) : (
+                                        <span className="rounded bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                                          needs review
+                                        </span>
+                                      )}
+                                      <span>· {rec.evidenceVoice}</span>
+                                      <span>· {rec.paySignal}</span>
+                                      <span>· intensity {rec.painIntensity}/5</span>
+                                    </div>
+                                  </div>
+                                  <div className="text-sm font-medium">{rec.painStatement}</div>
+                                  <blockquote className="border-l-2 border-indigo-400 pl-2.5 text-xs italic text-slate-600 dark:text-slate-400">
+                                    &ldquo;{rec.verbatimQuote}&rdquo;
+                                  </blockquote>
+                                </div>
+                              ))}
+                            </div>
                           )}
                           {detailQuery.data?.painPoints && detailQuery.data.painPoints.length > 0 && (
                             <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">

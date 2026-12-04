@@ -6,9 +6,14 @@ import type { Connector, WatchTargetInput } from './types.js';
 const SE_API_BASE = 'https://api.stackexchange.com/2.3';
 const MIN_QUOTA_BUFFER = 20;
 
+interface SeOwner {
+  display_name?: string | null;
+}
+
 interface SeAnswer {
   body?: string;
   score?: number;
+  owner?: SeOwner;
 }
 
 interface SeQuestion {
@@ -20,6 +25,7 @@ interface SeQuestion {
   answer_count?: number;
   creation_date?: number;
   tags?: string[];
+  owner?: SeOwner;
   answers?: SeAnswer[];
 }
 
@@ -132,6 +138,7 @@ export class StackExchangeConnector implements Connector {
         .map((a) => ({
           text: stripHtmlToText(a.body),
           score: a.score ?? 0,
+          authorHandle: a.owner?.display_name?.trim() || null,
         }))
         .filter((a) => a.text.length > 0)
         .slice(0, 10);
@@ -142,6 +149,8 @@ export class StackExchangeConnector implements Connector {
         url: q.link || `https://${site}.stackexchange.com/questions/${externalId}`,
         title,
         body,
+        authorHandle: q.owner?.display_name?.trim() || null,
+        isPrivate: false,
         topComments,
         score: q.score ?? 0,
         commentCount: q.answer_count ?? topComments.length,

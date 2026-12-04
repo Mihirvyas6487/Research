@@ -7,6 +7,8 @@ export interface IItem extends Document {
   url: string;
   title: string;
   body: string;
+  authorHandle?: string | null;
+  isPrivate: boolean;
   topComments: TopComment[];
   score: number;
   commentCount: number;
@@ -28,6 +30,7 @@ const TopCommentSubSchema = new Schema<TopComment>(
   {
     text: { type: String, required: true },
     score: { type: Number, default: 0 },
+    authorHandle: { type: String, default: null },
   },
   { _id: false },
 );
@@ -43,6 +46,8 @@ const ItemSchema = new Schema<IItem>(
     url: { type: String, required: true },
     title: { type: String, default: '' },
     body: { type: String, default: '' },
+    authorHandle: { type: String, default: null },
+    isPrivate: { type: Boolean, default: false, index: true },
     topComments: { type: [TopCommentSubSchema], default: [] },
     score: { type: Number, default: 0 },
     commentCount: { type: Number, default: 0 },

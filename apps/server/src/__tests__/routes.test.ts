@@ -16,7 +16,10 @@ vi.mock('../config/db.js', () => ({
 }));
 
 vi.mock('../config/redis.js', () => ({
-  getRedis: vi.fn(() => ({ status: 'ready' })),
+  getRedis: vi.fn(() => ({
+    status: 'ready',
+    mget: vi.fn(async () => ['3', null, null]),
+  })),
   isRedisReady: vi.fn(async () => true),
   closeRedis: vi.fn(),
 }));
@@ -121,6 +124,42 @@ vi.mock('@painradar/db', () => ({
       }),
     })),
     countDocuments: vi.fn(async () => 1),
+  },
+  PainRecord: {
+    find: vi.fn(() => ({
+      sort: () => ({
+        limit: () => ({
+          lean: async () => [
+            {
+              _id: '507f1f77bcf86cd799439056',
+              itemId: '507f1f77bcf86cd799439022',
+              authorLabel: 'post author',
+              authorHandle: null,
+              authorKey: '507f1f77bcf86cd799439022:post author',
+              whoHasIt: 'founder',
+              painStatement: 'Manual weekly Stripe reconciliation.',
+              verbatimQuote: 'We do this manually every week and it takes 3 hours.',
+              quoteVerified: true,
+              painIntensity: 4,
+              paySignal: 'pays_for_category_only',
+              model: 'gemini-test',
+              promptVersion: 'v2',
+              confidence: 'high',
+              createdAt: new Date('2026-12-01T12:00:00.000Z'),
+            },
+          ],
+        }),
+      }),
+    })),
+    countDocuments: vi.fn(async () => 1),
+    distinct: vi.fn(async () => []),
+  },
+  GoldenTestMapping: {
+    find: vi.fn(() => ({
+      sort: () => ({
+        lean: async () => [],
+      }),
+    })),
   },
   LlmUsage: {
     aggregate: vi.fn(async () => [{ total: 0.12, cost: 0.12, inputTokens: 1000, outputTokens: 200 }]),

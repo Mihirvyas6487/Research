@@ -1,5 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { en, type DashboardSummaryDto, type TimeseriesPointDto } from '@painradar/shared';
+import {
+  en,
+  type DashboardSummaryDto,
+  type LlmUsageSummaryDto,
+  type TimeseriesPointDto,
+} from '@painradar/shared';
 import {
   Bar,
   BarChart,
@@ -56,14 +61,21 @@ export function DashboardPage() {
     refetchInterval: 60_000,
   });
 
+  const llmUsageQuery = useQuery({
+    queryKey: ['llm-usage'],
+    queryFn: () => apiFetch<LlmUsageSummaryDto>('/llm/usage'),
+    refetchInterval: 60_000,
+  });
+
   const summary = summaryQuery.data;
+  const usage = llmUsageQuery.data;
   const kpis = [
     { label: 'Items Collected (7d)', value: summary?.itemsLast7d ?? 0 },
     { label: 'New Pain Points (7d)', value: summary?.newPainPoints7d ?? 0 },
     { label: 'Active Clusters', value: summary?.activeClusters ?? 0 },
     {
-      label: 'LLM Spend Today',
-      value: `$${(summary?.llmSpendTodayUsd ?? 0).toFixed(2)} / $${(summary?.llmDailyBudgetUsd ?? 2).toFixed(2)}`,
+      label: 'LLM Calls / Spend Today',
+      value: `${usage?.todayRequests ?? 0} / ${usage?.dailyRequestLimit ?? 20} calls ($${(summary?.llmSpendTodayUsd ?? 0).toFixed(2)})`,
     },
   ];
 

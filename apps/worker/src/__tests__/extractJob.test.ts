@@ -1,140 +1,243 @@
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnthropicClient } from '../llm/client.js';
+import { PrivateInputRefusedError, type GeminiGateway } from '../llm/gateway.js';
 
 const mockItemDoc = {
   _id: '507f1f77bcf86cd799439099',
+  source: 'hn',
   title: 'Ask HN: Tool for reconciling Stripe payouts?',
   body: 'Every Friday I spend 3 hours exporting CSVs from Stripe and matching fees manually.',
-  topComments: [],
-  contentHash: 'hash-123',
+  authorHandle: 'stripe_founder',
+  isPrivate: false,
+  topComments: [
+    {
+      text: 'We built a custom script because Zapier broke on partial refunds.',
+      score: 8,
+      authorHandle: 'commenter_bob',
+    },
+  ],
+  contentHash: '',
   status: 'queued_for_extraction',
   extractionVersion: undefined as string | undefined,
   extractionError: undefined as string | undefined,
   save: vi.fn(async () => undefined),
 };
 
-const createdPainPoints: Record<string, unknown>[] = [];
+const createdRecords: Record<string, unknown>[] = [];
 const createdUsage: Record<string, unknown>[] = [];
-let mockTodaySpend = 0;
+const updatedClusters: unknown[] = [];
+let existingRecordsForItem: Record<string, unknown>[] = [];
+let siblingItem: Record<string, unknown> | null = null;
+let siblingRecords: Record<string, unknown>[] = [];
 
 vi.mock('@painradar/db', () => ({
   Item: {
     findById: vi.fn(async () => mockItemDoc),
-    findOne: vi.fn(() => ({ lean: async () => null })),
+    findOne: vi.fn(() => ({
+      lean: async () => siblingItem,
+    })),
   },
   Settings: {
     findOne: vi.fn(() => ({
       lean: async () => ({
-        budgetCaps: { dailyUsdCap: 2.0, maxInputChars: 12000, maxOutputTokens: 1200 },
+        llmTier: 'free',
+        llmModels: { extraction: 'gemini-test-model' },
+        budgetCaps: { dailyUsdCap: 2.0, maxInputChars: 12000, maxOutputTokens: 2048 },
+        geminiLimits: { default: { rpm: 10, tpm: 100000, rpd: 100 } },
       }),
     })),
   },
   LlmUsage: {
-    aggregate: vi.fn(async () => [{ totalCost: mockTodaySpend }]),
     create: vi.fn(async (doc: Record<string, unknown>) => {
       createdUsage.push(doc);
       return doc;
     }),
   },
-  PainPoint: {
-    deleteMany: vi.fn(async () => undefined),
-    create: vi.fn(async (doc: Record<string, unknown>) => {
-      createdPainPoints.push(doc);
-      return doc;
+  PainRecord: {
+    find: vi.fn((query: Record<string, unknown>) => ({
+      lean: async () =>
+        query.itemId === 'sibling-item-id' ? siblingRecords : existingRecordsForItem,
+    })),
+    updateMany: vi.fn(async () => undefined),
+    insertMany: vi.fn(async (docs: Record<string, unknown>[]) => {
+      createdRecords.push(...docs);
+      return docs;
+    }),
+  },
+  Cluster: {
+    updateMany: vi.fn(async (filter: unknown, update: unknown) => {
+      updatedClusters.push({ filter, update });
     }),
   },
 }));
 
 import { processExtractJob } from '../jobs/extractJob.js';
 
-describe('processExtractJob', () => {
+describe('processExtractJob (v2)', () => {
   const logger = pino({ level: 'silent' });
 
   beforeEach(() => {
-    createdPainPoints.length = 0;
+    createdRecords.length = 0;
     createdUsage.length = 0;
-    mockTodaySpend = 0;
+    updatedClusters.length = 0;
+    existingRecordsForItem = [];
+    siblingItem = null;
+    siblingRecords = [];
+    mockItemDoc.isPrivate = false;
     mockItemDoc.status = 'queued_for_extraction';
     mockItemDoc.extractionError = undefined;
     mockItemDoc.save.mockClear();
   });
 
-  it('pauses queue and skips LLM when daily budget cap is reached', async () => {
-    mockTodaySpend = 2.05;
-    const pause = vi.fn(async () => undefined);
-    const complete = vi.fn();
-
-    const res = await processExtractJob(
-      { itemId: mockItemDoc._id },
-      {
-        llmClient: { complete } as unknown as AnthropicClient,
-        extractQueue: { pause } as never,
-        logger,
-      },
-    );
-
-    expect(res.status).toBe('budget_cap_reached');
-    expect(pause).toHaveBeenCalledTimes(1);
-    expect(complete).not.toHaveBeenCalled();
-  });
-
-  it('repairs invalid JSON once, filters unverified quotes, and saves valid pain point', async () => {
-    const complete = vi
+  it('repairs invalid JSON once, maps anonymized authors, and flags unverified quotes', async () => {
+    const generateJson = vi
       .fn()
       .mockResolvedValueOnce({
         text: 'not valid json {{{',
         inputTokens: 100,
         outputTokens: 20,
-        estimatedCost: 0.0002,
-        model: 'claude-haiku-5-5',
+        estimatedCost: 0,
+        cached: false,
+        model: 'gemini-test-model',
+        promptVersion: 'v2',
       })
       .mockResolvedValueOnce({
-        text: JSON.stringify({
-          hasPainPoint: true,
-          painPoints: [
-            {
-              who: 'founder',
-              problem: 'Manual weekly Stripe payout reconciliation.',
-              workaround: 'Exporting CSVs every Friday',
-              toolsMentioned: ['Stripe'],
-              painLevel: 4,
-              payingSignal: 'weak',
-              evidenceQuote:
-                'Every Friday I spend 3 hours exporting CSVs from Stripe and matching fees manually.',
-              confidence: 0.9,
-            },
-            {
-              who: 'hallucinated',
-              problem: 'Fake problem with hallucinated quote.',
-              workaround: null,
-              toolsMentioned: [],
-              painLevel: 3,
-              payingSignal: 'none',
-              evidenceQuote:
-                'This quote does not exist anywhere in the source text at all.',
-              confidence: 0.5,
-            },
-          ],
-        }),
-        inputTokens: 150,
-        outputTokens: 80,
-        estimatedCost: 0.0005,
-        model: 'claude-haiku-5-5',
+        text: JSON.stringify([
+          {
+            author: 'post author',
+            post_type: 'question',
+            evidence_voice: 'first_hand_experience',
+            pain_statement: 'Founders spend hours every Friday reconciling Stripe CSVs.',
+            verbatim_quote:
+              'Every Friday I spend 3 hours exporting CSVs from Stripe and matching fees manually.',
+            who_has_it: 'SaaS founders',
+            current_workaround: 'Manual CSV export',
+            tools_mentioned: ['Stripe'],
+            solution_status: 'unsolved',
+            solved_by: null,
+            pay_signal: 'none',
+            pay_evidence: null,
+            frequency_signal: 'weekly',
+            pain_intensity: 4,
+            confidence: 'high',
+            reason: 'Clear recurring weekly manual reconciliation pain.',
+          },
+          {
+            author: 'commenter_1',
+            post_type: 'question',
+            evidence_voice: 'commenter_experience',
+            pain_statement: 'Zapier breaks on partial refunds.',
+            verbatim_quote: 'This quote was completely hallucinated by the model.',
+            who_has_it: null,
+            current_workaround: 'Custom script',
+            tools_mentioned: ['Zapier'],
+            solution_status: 'partially_solved',
+            solved_by: 'Custom script',
+            pay_signal: 'none',
+            pay_evidence: null,
+            frequency_signal: 'occasional',
+            pain_intensity: 3,
+            confidence: 'medium',
+            reason: 'Commenter describes workaround.',
+          },
+        ]),
+        inputTokens: 120,
+        outputTokens: 180,
+        estimatedCost: 0,
+        cached: false,
+        model: 'gemini-test-model',
+        promptVersion: 'v2',
       });
 
     const res = await processExtractJob(
       { itemId: mockItemDoc._id },
-      {
-        llmClient: { complete } as unknown as AnthropicClient,
-        logger,
-      },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
     );
 
-    expect(res.status).toBe('extracted');
-    expect(res.savedCount).toBe(1);
-    expect(createdPainPoints).toHaveLength(1);
-    expect(createdUsage).toHaveLength(2);
+    expect(res.extractedCount).toBe(2);
+    expect(res.generation).toBe(1);
+    expect(generateJson).toHaveBeenCalledTimes(2);
+    expect(createdRecords).toHaveLength(2);
+    expect(createdRecords[0]?.authorHandle).toBe('stripe_founder');
+    expect(createdRecords[0]?.authorKey).toBe('hn:stripe_founder');
+    expect(createdRecords[0]?.quoteVerified).toBe(true);
+    expect(createdRecords[1]?.authorHandle).toBe('commenter_bob');
+    expect(createdRecords[1]?.quoteVerified).toBe(false);
     expect(mockItemDoc.status).toBe('extracted');
+  });
+
+  it('dedupes by contentHash sibling without calling Gemini (Section 10 Test 7)', async () => {
+    siblingItem = { _id: 'sibling-item-id', status: 'extracted' };
+    siblingRecords = [
+      {
+        authorLabel: 'post author',
+        authorHandle: 'other_user',
+        postType: 'complaint',
+        evidenceVoice: 'first_hand_experience',
+        painStatement: 'Firebase agentic backends are hard to debug.',
+        verbatimQuote: 'Every Friday I spend 3 hours exporting CSVs from Stripe.',
+        quoteVerified: true,
+        whoHasIt: 'Developers',
+        currentWorkaround: null,
+        tools: ['Firebase'],
+        solutionStatus: 'unsolved',
+        solvedBy: null,
+        paySignal: 'none',
+        payEvidence: null,
+        frequencySignal: 'daily',
+        painIntensity: 4,
+        confidence: 'high',
+        reason: 'Direct complaint.',
+        promptVersion: 'v2',
+        model: 'gemini-test-model',
+      },
+    ];
+
+    const generateJson = vi.fn();
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.cached).toBe(true);
+    expect(res.extractedCount).toBe(1);
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(createdRecords).toHaveLength(1);
+  });
+
+  it('increments generation and detaches older records from clusters on re-extract', async () => {
+    existingRecordsForItem = [{ _id: 'old-rec-1', generation: 2 }];
+    const generateJson = vi.fn().mockResolvedValueOnce({
+      text: '[]',
+      inputTokens: 50,
+      outputTokens: 5,
+      estimatedCost: 0,
+      cached: false,
+      model: 'gemini-test-model',
+      promptVersion: 'v2',
+    });
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id, force: true },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.generation).toBe(3);
+    expect(updatedClusters).toHaveLength(1);
+    expect(mockItemDoc.status).toBe('extracted');
+  });
+
+  it('marks item failed when free tier refuses private input', async () => {
+    mockItemDoc.isPrivate = true;
+    const generateJson = vi.fn().mockRejectedValueOnce(new PrivateInputRefusedError());
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.extractedCount).toBe(0);
+    expect(mockItemDoc.status).toBe('extraction_failed');
+    expect(mockItemDoc.extractionError).toContain('LLM_TIER=free');
   });
 });

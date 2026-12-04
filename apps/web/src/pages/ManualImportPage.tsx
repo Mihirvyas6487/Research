@@ -18,6 +18,7 @@ export function ManualImportPage() {
   const [sourceLabel, setSourceLabel] = useState('');
   const [date, setDate] = useState('');
   const [text, setText] = useState('');
+  const [isPublic, setIsPublic] = useState(false);
 
   // CSV state
   const [csvText, setCsvText] = useState('');
@@ -124,6 +125,7 @@ export function ManualImportPage() {
               sourceLabel: sourceLabel || undefined,
               date: date || undefined,
               text,
+              isPrivate: !isPublic,
             });
           }}
           className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
@@ -183,6 +185,15 @@ export function ManualImportPage() {
             />
           </div>
 
+          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isPublic}
+              onChange={(e) => setIsPublic(e.target.checked)}
+            />
+            Mark as public (safe to send on free Gemini tier; unchecked = private)
+          </label>
+
           <button
             type="submit"
             disabled={importMutation.isPending}
@@ -197,7 +208,7 @@ export function ManualImportPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            importMutation.mutate({ mode: 'csv', csvText });
+            importMutation.mutate({ mode: 'csv', csvText, isPrivate: !isPublic });
           }}
           className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
         >
@@ -218,6 +229,14 @@ export function ManualImportPage() {
             placeholder={'title,text,url,source_label,date\n"Slow reports","We do this manually...",https://...,G2,2026-11-28'}
             className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-xs"
           />
+          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isPublic}
+              onChange={(e) => setIsPublic(e.target.checked)}
+            />
+            Mark rows as public (safe to send on free Gemini tier; unchecked = private)
+          </label>
           <button
             type="submit"
             disabled={importMutation.isPending}

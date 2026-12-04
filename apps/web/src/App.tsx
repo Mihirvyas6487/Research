@@ -4,6 +4,7 @@ import { Layout } from './components/Layout';
 import { ClustersPage } from './pages/ClustersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExplorePage } from './pages/ExplorePage';
+import { GoldenSetPage } from './pages/GoldenSetPage';
 import { LoginPage } from './pages/LoginPage';
 import { ManualImportPage } from './pages/ManualImportPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -48,6 +49,7 @@ export function App() {
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="sources" element={<SourcesPage />} />
             <Route path="import" element={<ManualImportPage />} />
+            <Route path="golden-set" element={<GoldenSetPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

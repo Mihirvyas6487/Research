@@ -74,6 +74,7 @@ export async function processFetchJob(
         existing.score = item.score;
         existing.commentCount = item.commentCount;
         existing.topComments = item.topComments;
+        existing.authorHandle = item.authorHandle ?? existing.authorHandle;
         existing.fetchedAt = item.fetchedAt;
         await existing.save();
       }

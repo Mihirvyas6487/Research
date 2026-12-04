@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Item, PainPoint } from '@painradar/db';
+import { Item, PainPoint, PainRecord } from '@painradar/db';
 import {
   ItemsQuerySchema,
   ManualImportRequestSchema,
@@ -25,7 +25,9 @@ function toItemDto(doc: {
   url: string;
   title: string;
   body: string;
-  topComments: Array<{ text: string; score: number }>;
+  authorHandle?: string | null;
+  isPrivate?: boolean;
+  topComments: Array<{ text: string; score: number; authorHandle?: string | null }>;
   score: number;
   commentCount: number;
   createdAtSource: Date;
@@ -44,6 +46,8 @@ function toItemDto(doc: {
     url: doc.url,
     title: doc.title,
     body: doc.body,
+    authorHandle: doc.authorHandle ?? null,
+    isPrivate: Boolean(doc.isPrivate),
     topComments: doc.topComments,
     score: doc.score,
     commentCount: doc.commentCount,
@@ -69,6 +73,17 @@ itemsRouter.get('/', async (req, res, next) => {
     if (query.minSignal !== undefined) filter.signalScore = { $gte: query.minSignal };
     if (query.q) {
       filter.$text = { $search: query.q };
+    }
+    if (query.needsReview) {
+      const reviewItemIds = await PainRecord.distinct('itemId', {
+        isLatest: true,
+        quoteVerified: false,
+        legacy: { $ne: true },
+      });
+      filter._id = {
+        ...(typeof filter._id === 'object' && filter._id !== null ? filter._id : {}),
+        $in: reviewItemIds,
+      };
     }
     if (query.cursor && mongoose.isValidObjectId(query.cursor)) {
       filter._id = { $lt: new mongoose.Types.ObjectId(query.cursor) };
@@ -155,6 +170,7 @@ itemsRouter.post('/import', validateBody(ManualImportRequestSchema), async (req,
         url: c.url,
         title: c.title,
         body: c.text,
+        isPrivate: body.isPrivate ?? true,
         topComments: [],
         score: 0,
         commentCount: 0,
@@ -192,7 +208,10 @@ itemsRouter.get('/:id', async (req, res, next) => {
     if (!item) {
       throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
     }
-    const painPoints = await PainPoint.find({ itemId: item._id }).lean();
+    const [painPoints, painRecords] = await Promise.all([
+      PainPoint.find({ itemId: item._id }).lean(),
+      PainRecord.find({ itemId: item._id }).sort({ generation: -1, createdAt: 1 }).lean(),
+    ]);
     res.json({
       item: toItemDto(item),
       painPoints: painPoints.map((p) => ({
@@ -205,6 +224,36 @@ itemsRouter.get('/:id', async (req, res, next) => {
         payingSignal: p.payingSignal,
         evidenceQuote: p.evidenceQuote,
         confidence: p.confidence,
+      })),
+      painRecords: painRecords.map((r) => ({
+        id: String(r._id),
+        itemId: String(r.itemId),
+        clusterId: r.clusterId ? String(r.clusterId) : null,
+        authorLabel: r.authorLabel,
+        authorHandle: r.authorHandle,
+        authorKey: r.authorKey,
+        postType: r.postType,
+        evidenceVoice: r.evidenceVoice,
+        painStatement: r.painStatement,
+        verbatimQuote: r.verbatimQuote,
+        quoteVerified: r.quoteVerified,
+        whoHasIt: r.whoHasIt,
+        currentWorkaround: r.currentWorkaround,
+        tools: r.tools,
+        solutionStatus: r.solutionStatus,
+        solvedBy: r.solvedBy,
+        paySignal: r.paySignal,
+        payEvidence: r.payEvidence,
+        frequencySignal: r.frequencySignal,
+        painIntensity: r.painIntensity,
+        confidence: r.confidence,
+        reason: r.reason,
+        generation: r.generation,
+        isLatest: r.isLatest,
+        legacy: r.legacy,
+        promptVersion: r.promptVersion,
+        model: r.model,
+        createdAt: r.createdAt.toISOString(),
       })),
     });
   } catch (err) {
@@ -228,8 +277,8 @@ itemsRouter.post('/:id/reextract', async (req, res, next) => {
     const extractQueue = new Queue('extract', { connection });
     const job = await extractQueue.add(
       'extract-item',
-      { itemId: String(item._id) },
-      { attempts: 2 },
+      { itemId: String(item._id), force: true },
+      { jobId: `reextract-${String(item._id)}-${Date.now()}`, attempts: 2 },
     );
     await extractQueue.close();
 

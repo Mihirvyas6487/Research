@@ -33,6 +33,11 @@ export function SettingsPage() {
   const [dailyUsdCap, setDailyUsdCap] = useState(2);
   const [maxInputChars, setMaxInputChars] = useState(12000);
   const [maxOutputTokens, setMaxOutputTokens] = useState(1200);
+  const [llmTier, setLlmTier] = useState<'free' | 'paid'>('free');
+  const [extractionModel, setExtractionModel] = useState('');
+  const [geminiRpm, setGeminiRpm] = useState(2);
+  const [geminiTpm, setGeminiTpm] = useState(32000);
+  const [geminiRpd, setGeminiRpd] = useState(20);
   const [phrasesText, setPhrasesText] = useState('');
   const [timezone, setTimezone] = useState('UTC');
   const [quietEnabled, setQuietEnabled] = useState(false);
@@ -127,24 +132,45 @@ export function SettingsPage() {
     setDailyUsdCap(s.budgetCaps.dailyUsdCap);
     setMaxInputChars(s.budgetCaps.maxInputChars);
     setMaxOutputTokens(s.budgetCaps.maxOutputTokens);
+    setLlmTier(s.llmTier ?? 'free');
+    setExtractionModel(s.llmModels?.extraction ?? '');
+    const modelKey = s.llmModels?.extraction?.trim() || 'default';
+    const lim = s.geminiLimits?.[modelKey] ?? s.geminiLimits?.default;
+    if (lim) {
+      setGeminiRpm(lim.rpm);
+      setGeminiTpm(lim.tpm);
+      setGeminiRpd(lim.rpd);
+    }
     setPhrasesText(s.signalPhrases.join('\n'));
     setRetentionDays(s.retentionDays ?? 180);
   }, [settingsQuery.data]);
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      apiFetch('/settings', {
+    mutationFn: () => {
+      const modelKey = extractionModel.trim() || 'default';
+      return apiFetch('/settings', {
         method: 'PATCH',
         body: JSON.stringify({
           thresholds: { signalScoreMin, maxItemAgeDays },
           budgetCaps: { dailyUsdCap, maxInputChars, maxOutputTokens },
+          llmTier,
+          llmModels: { extraction: extractionModel.trim() },
+          geminiLimits: {
+            [modelKey]: {
+              rpm: geminiRpm,
+              tpm: geminiTpm,
+              rpd: geminiRpd,
+              note: 'configured in settings',
+            },
+          },
           signalPhrases: phrasesText
             .split(/\r?\n/)
             .map((p) => p.trim())
             .filter(Boolean),
           retentionDays,
         }),
-      }),
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
       void queryClient.invalidateQueries({ queryKey: ['llm-usage'] });
@@ -251,6 +277,65 @@ export function SettingsPage() {
               max={8192}
               value={maxOutputTokens}
               onChange={(e) => setMaxOutputTokens(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 border-t border-slate-200 dark:border-slate-800 pt-4">
+          <div>
+            <label className="block text-xs font-medium mb-1">LLM Tier</label>
+            <select
+              value={llmTier}
+              onChange={(e) => setLlmTier(e.target.value as 'free' | 'paid')}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="free">free (refuses private items)</option>
+              <option value="paid">paid (allows private items)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Extraction Model (optional override of LLM_MODEL)
+            </label>
+            <input
+              type="text"
+              value={extractionModel}
+              onChange={(e) => setExtractionModel(e.target.value)}
+              placeholder="Uses LLM_MODEL env var if blank"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className="block text-xs font-medium mb-1">Gemini RPM Limit</label>
+            <input
+              type="number"
+              min={1}
+              value={geminiRpm}
+              onChange={(e) => setGeminiRpm(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Gemini TPM Limit</label>
+            <input
+              type="number"
+              min={1000}
+              value={geminiTpm}
+              onChange={(e) => setGeminiTpm(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Gemini RPD Limit</label>
+            <input
+              type="number"
+              min={1}
+              value={geminiRpd}
+              onChange={(e) => setGeminiRpd(Number(e.target.value))}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
           </div>

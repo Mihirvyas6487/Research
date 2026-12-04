@@ -7,6 +7,7 @@ import {
   Bell,
   Compass,
   Database,
+  FlaskConical,
   Kanban,
   Layers,
   LayoutDashboard,
@@ -30,6 +31,7 @@ const navItems = [
   { to: '/notifications', label: en.nav.notifications, icon: Bell },
   { to: '/sources', label: en.nav.sources, icon: Database },
   { to: '/import', label: en.nav.manualImport, icon: Upload },
+  { to: '/golden-set', label: 'Golden Set', icon: FlaskConical },
   { to: '/settings', label: en.nav.settings, icon: Settings },
 ];
 

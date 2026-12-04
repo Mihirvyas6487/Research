@@ -3,6 +3,17 @@ import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
 import mongoose from 'mongoose';
 import pino from 'pino';
+export {
+  GeminiGateway,
+  getPacificDateKey,
+  PAUSE_UNTIL_KEY,
+  PAUSE_REASON_KEY,
+  requireLlmModel,
+} from './llm/gateway.js';
+export { processExtractJob } from './jobs/extractJob.js';
+export { verifyV2Quote, verifyEvidenceQuote, normalizeForQuoteMatch } from './llm/evidence.js';
+export { decodeHtmlEntities, stripHtmlToText, computeContentHash } from './utils/hash.js';
+export { loadPrompt } from './llm/promptRegistry.js';
 import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
 import { StackExchangeConnector } from './connectors/stackexchange.js';
@@ -15,7 +26,7 @@ import { processFilterJob, type FilterJobPayload } from './jobs/filterJob.js';
 import { processNotifyJob, type NotifyJobPayload } from './jobs/notifyJob.js';
 import { processRetentionJob } from './jobs/retentionJob.js';
 import { enqueueDueTargets } from './jobs/scheduler.js';
-import { AnthropicClient } from './llm/client.js';
+import { GeminiGateway } from './llm/gateway.js';
 import { getWorkerSummary } from './queues/registry.js';
 
 dotenv.config({ path: '../../.env' });
@@ -50,7 +61,8 @@ export async function startWorker(options?: {
   const notifyQueue = new Queue('notify', { connection: redis });
   const digestQueue = new Queue('digest', { connection: redis });
   const retentionQueue = new Queue('retention', { connection: redis });
-  const llmClient = new AnthropicClient();
+  const gateway = new GeminiGateway({ redis, extractQueue });
+  await gateway.syncQueuePauseState();
 
   const connectors = new Map<string, Connector>();
   const hnConnector = new HackerNewsConnector({ redis });
@@ -79,7 +91,7 @@ export async function startWorker(options?: {
   const extractWorker = new Worker<ExtractJobPayload>(
     'extract',
     async (job) => {
-      await processExtractJob(job.data, { llmClient, extractQueue, logger });
+      await processExtractJob(job.data, { gateway, extractQueue, logger });
     },
     { connection: redis, concurrency: 3 },
   );
@@ -87,7 +99,7 @@ export async function startWorker(options?: {
   const clusterWorker = new Worker(
     'cluster',
     async () => {
-      await processClusterJob({ llmClient, logger });
+      await processClusterJob({ logger });
     },
     { connection: redis, concurrency: 1 },
   );
@@ -151,12 +163,20 @@ export async function startWorker(options?: {
     });
   }, 5 * 60 * 1000);
 
+  // Check persistent Redis pause/resume state every 2 minutes
+  const quotaResumeInterval = setInterval(() => {
+    void gateway.syncQueuePauseState().catch((err) => {
+      logger.error({ err }, 'Quota resume check failed');
+    });
+  }, 2 * 60 * 1000);
+
   const summary = getWorkerSummary(new Date());
   logger.info({ queues: summary.queues }, 'PainRadar worker ready');
 
   return async () => {
     logger.info('Shutting down worker');
     clearInterval(schedulerInterval);
+    clearInterval(quotaResumeInterval);
     await fetchWorker.close();
     await filterWorker.close();
     await extractWorker.close();

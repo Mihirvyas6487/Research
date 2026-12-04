@@ -97,6 +97,7 @@ export class GoogleSheetsConnector implements Connector {
         url: rowUrl,
         title: title || body.slice(0, 80),
         body,
+        isPrivate: true,
         topComments: [],
         score: 0,
         commentCount: 0,

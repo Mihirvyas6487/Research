@@ -7,12 +7,14 @@ export const ManualPasteImportSchema = z.object({
   text: z.string().trim().min(10, 'Text must be at least 10 characters').max(50000),
   sourceLabel: z.string().trim().max(100).optional(),
   date: z.string().trim().optional(),
+  isPrivate: z.boolean().default(true),
 });
 export type ManualPasteImportInput = z.infer<typeof ManualPasteImportSchema>;
 
 export const ManualCsvImportSchema = z.object({
   mode: z.literal('csv'),
   csvText: z.string().trim().min(1, 'CSV content is required').max(1_000_000),
+  isPrivate: z.boolean().default(true),
 });
 export type ManualCsvImportInput = z.infer<typeof ManualCsvImportSchema>;
 

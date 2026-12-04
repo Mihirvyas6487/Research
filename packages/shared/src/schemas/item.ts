@@ -13,6 +13,7 @@ export type ItemStatus = z.infer<typeof ItemStatusSchema>;
 export const TopCommentSchema = z.object({
   text: z.string(),
   score: z.number(),
+  authorHandle: z.string().nullable().optional(),
 });
 export type TopComment = z.infer<typeof TopCommentSchema>;
 
@@ -22,6 +23,8 @@ export const NormalizedItemSchema = z.object({
   url: z.string().url(),
   title: z.string(),
   body: z.string(),
+  authorHandle: z.string().nullable().optional(),
+  isPrivate: z.boolean().default(false),
   topComments: z.array(TopCommentSchema).default([]),
   score: z.number().default(0),
   commentCount: z.number().int().min(0).default(0),
@@ -38,6 +41,7 @@ export const ItemsQuerySchema = CursorPaginationQuerySchema.extend({
   status: ItemStatusSchema.optional(),
   community: z.string().trim().optional(),
   minSignal: z.coerce.number().optional(),
+  needsReview: z.coerce.boolean().optional(),
   q: z.string().trim().optional(),
 });
 export type ItemsQuery = z.infer<typeof ItemsQuerySchema>;
@@ -49,6 +53,8 @@ export interface ItemDto {
   url: string;
   title: string;
   body: string;
+  authorHandle?: string | null;
+  isPrivate?: boolean;
   topComments: TopComment[];
   score: number;
   commentCount: number;

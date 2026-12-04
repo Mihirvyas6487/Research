@@ -1,5 +1,16 @@
 import { z } from 'zod';
 
+export const LlmTierSchema = z.enum(['free', 'paid']);
+export type LlmTier = z.infer<typeof LlmTierSchema>;
+
+export const GeminiModelLimitSchema = z.object({
+  rpm: z.coerce.number().int().min(1),
+  tpm: z.coerce.number().int().min(1),
+  rpd: z.coerce.number().int().min(1),
+  note: z.string().optional(),
+});
+export type GeminiModelLimit = z.infer<typeof GeminiModelLimitSchema>;
+
 export const UpdateSettingsSchema = z.object({
   thresholds: z
     .object({
@@ -17,6 +28,13 @@ export const UpdateSettingsSchema = z.object({
       maxOutputTokens: z.coerce.number().int().min(200).max(8192).optional(),
     })
     .optional(),
+  llmTier: LlmTierSchema.optional(),
+  llmModels: z
+    .object({
+      extraction: z.string().trim().min(1).optional(),
+    })
+    .optional(),
+  geminiLimits: z.record(GeminiModelLimitSchema).optional(),
   retentionDays: z.coerce.number().int().min(7).max(3650).optional(),
 });
 export type UpdateSettingsInput = z.infer<typeof UpdateSettingsSchema>;
@@ -41,6 +59,11 @@ export interface SettingsDto {
     maxInputChars: number;
     maxOutputTokens: number;
   };
+  llmTier: LlmTier;
+  llmModels: {
+    extraction: string;
+  };
+  geminiLimits: Record<string, GeminiModelLimit>;
   retentionDays: number;
 }
 
@@ -50,5 +73,9 @@ export interface LlmUsageSummaryDto {
   dailyBudgetUsd: number;
   todayInputTokens: number;
   todayOutputTokens: number;
+  todayRequests: number;
+  dailyRequestLimit: number;
+  model: string;
+  pausedUntil: string | null;
   last7dCostUsd: number;
 }

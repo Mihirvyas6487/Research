@@ -8,6 +8,7 @@ const HN_ALGOLIA_BASE = 'https://hn.algolia.com/api/v1';
 
 interface AlgoliaHit {
   objectID: string;
+  author?: string | null;
   title?: string | null;
   story_text?: string | null;
   comment_text?: string | null;
@@ -23,6 +24,7 @@ interface AlgoliaSearchResponse {
 }
 
 interface AlgoliaItemChild {
+  author?: string | null;
   text?: string | null;
   points?: number | null;
   children?: AlgoliaItemChild[];
@@ -30,6 +32,7 @@ interface AlgoliaItemChild {
 
 interface AlgoliaItemResponse {
   id: number;
+  author?: string | null;
   title?: string | null;
   text?: string | null;
   children?: AlgoliaItemChild[];
@@ -110,6 +113,7 @@ export class HackerNewsConnector implements Connector {
         .map((c) => ({
           text: stripHtmlToText(c.text),
           score: c.points ?? 0,
+          authorHandle: c.author?.trim() || null,
         }))
         .filter((c) => c.text.length > 0)
         .slice(0, 10);
@@ -157,6 +161,8 @@ export class HackerNewsConnector implements Connector {
         url: hit.url || `https://news.ycombinator.com/item?id=${externalId}`,
         title,
         body,
+        authorHandle: hit.author?.trim() || null,
+        isPrivate: false,
         topComments,
         score: hit.points ?? 0,
         commentCount: hit.num_comments ?? topComments.length,

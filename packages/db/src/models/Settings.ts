@@ -21,6 +21,19 @@ export interface ISettings extends Document {
     maxInputChars: number;
     maxOutputTokens: number;
   };
+  llmTier: 'free' | 'paid';
+  llmModels: {
+    extraction: string;
+  };
+  geminiLimits: Record<
+    string,
+    {
+      rpm: number;
+      tpm: number;
+      rpd: number;
+      note?: string;
+    }
+  >;
   retentionDays: number;
   createdAt: Date;
   updatedAt: Date;
@@ -59,6 +72,21 @@ const SettingsSchema = new Schema<ISettings>(
       dailyUsdCap: { type: Number, default: 2.0 },
       maxInputChars: { type: Number, default: 12000 },
       maxOutputTokens: { type: Number, default: 1200 },
+    },
+    llmTier: { type: String, enum: ['free', 'paid'], default: 'free' },
+    llmModels: {
+      extraction: { type: String, default: '' },
+    },
+    geminiLimits: {
+      type: Schema.Types.Mixed,
+      default: {
+        default: {
+          rpm: 2,
+          tpm: 32000,
+          rpd: 20,
+          note: 'replace from AI Studio',
+        },
+      },
     },
     retentionDays: { type: Number, default: 180 },
   },

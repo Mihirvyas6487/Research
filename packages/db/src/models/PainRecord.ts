@@ -1,0 +1,100 @@
+import mongoose, { Schema } from 'mongoose';
+import type {
+  ConfidenceLevel,
+  EvidenceVoice,
+  FrequencySignal,
+  PaySignalV2,
+  PostType,
+  SolutionStatus,
+} from '@painradar/shared';
+
+export interface IPainRecord {
+  itemId: mongoose.Types.ObjectId;
+  clusterId?: mongoose.Types.ObjectId | null;
+  authorLabel: string;
+  authorHandle: string | null;
+  authorKey: string;
+  postType: PostType | null;
+  evidenceVoice: EvidenceVoice | null;
+  painStatement: string;
+  verbatimQuote: string;
+  quoteVerified: boolean;
+  whoHasIt: string | null;
+  currentWorkaround: string | null;
+  tools: string[];
+  solutionStatus: SolutionStatus | null;
+  solvedBy: string | null;
+  paySignal: PaySignalV2 | null;
+  payEvidence: string | null;
+  frequencySignal: FrequencySignal | null;
+  painIntensity: number;
+  confidence: ConfidenceLevel | string;
+  reason: string | null;
+  generation: number;
+  isLatest: boolean;
+  legacy: boolean;
+  promptVersion: string;
+  model: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const PainRecordSchema = new Schema<IPainRecord>(
+  {
+    itemId: { type: Schema.Types.ObjectId, ref: 'Item', required: true, index: true },
+    clusterId: { type: Schema.Types.ObjectId, ref: 'Cluster', default: null, index: true },
+    authorLabel: { type: String, required: true },
+    authorHandle: { type: String, default: null },
+    authorKey: { type: String, required: true, index: true },
+    postType: {
+      type: String,
+      enum: ['complaint', 'question', 'builder_announcement', 'advice_thread', 'other', null],
+      default: null,
+    },
+    evidenceVoice: {
+      type: String,
+      enum: ['first_hand_experience', 'commenter_experience', 'builder_pitch', 'speculation', null],
+      default: null,
+    },
+    painStatement: { type: String, required: true },
+    verbatimQuote: { type: String, required: true },
+    quoteVerified: { type: Boolean, required: true, default: false, index: true },
+    whoHasIt: { type: String, default: null },
+    currentWorkaround: { type: String, default: null },
+    tools: { type: [String], default: [] },
+    solutionStatus: {
+      type: String,
+      enum: ['unsolved', 'partially_solved', 'solved_by_existing_product', null],
+      default: null,
+    },
+    solvedBy: { type: String, default: null },
+    paySignal: {
+      type: String,
+      enum: ['pays_to_solve_this', 'pays_for_category_only', 'builder_claim_only', 'none', null],
+      default: null,
+    },
+    payEvidence: { type: String, default: null },
+    frequencySignal: {
+      type: String,
+      enum: ['daily', 'weekly', 'occasional', 'unclear', null],
+      default: null,
+    },
+    painIntensity: { type: Number, required: true, min: 1, max: 5 },
+    confidence: { type: String, required: true },
+    reason: { type: String, default: null },
+    generation: { type: Number, required: true, default: 1, index: true },
+    isLatest: { type: Boolean, required: true, default: true, index: true },
+    legacy: { type: Boolean, required: true, default: false, index: true },
+    promptVersion: { type: String, required: true },
+    model: { type: String, required: true },
+  },
+  {
+    collection: 'pain_records',
+    timestamps: true,
+  },
+);
+
+PainRecordSchema.index({ itemId: 1, generation: -1 });
+PainRecordSchema.index({ isLatest: 1, quoteVerified: 1, legacy: 1, clusterId: 1 });
+
+export const PainRecord = mongoose.model<IPainRecord>('PainRecord', PainRecordSchema);

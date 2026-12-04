@@ -22,6 +22,9 @@ const EnvSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  LLM_MODEL: z.string().optional(),
+  LLM_TIER: z.enum(['free', 'paid']).default('free'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -34,6 +37,11 @@ export function getEnv(): Env {
   if (!parsed.success) {
     const formatted = parsed.error.flatten().fieldErrors;
     throw new Error(`Invalid environment configuration: ${JSON.stringify(formatted)}`);
+  }
+  if (parsed.data.NODE_ENV !== 'test' && !parsed.data.LLM_MODEL?.trim()) {
+    throw new Error(
+      'Invalid environment configuration: LLM_MODEL is required (no default model is assumed)',
+    );
   }
   cachedEnv = parsed.data;
   return cachedEnv;

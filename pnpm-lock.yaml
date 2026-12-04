@@ -196,6 +196,9 @@ importers:
       ioredis:
         specifier: ^5.4.2
         version: 5.11.1
+      luxon:
+        specifier: ^3.5.0
+        version: 3.7.2
       mongoose:
         specifier: ^8.9.3
         version: 8.24.11
@@ -209,6 +212,9 @@ importers:
         specifier: ^3.24.1
         version: 3.25.76
     devDependencies:
+      '@types/luxon':
+        specifier: ^3.4.2
+        version: 3.7.6
       '@types/web-push':
         specifier: ^3.6.4
         version: 3.6.4
@@ -972,6 +978,9 @@ packages:
 
   '@types/jsonwebtoken@9.0.10':
     resolution: {integrity: sha512-asx5hIG9Qmf/1oStypjanR7iKTv0gXQ1Ov/jfrX6kS/EO0OFni8orbmGCn0672NHR3kXHwpAwR+B368ZGN/2rA==}
+
+  '@types/luxon@3.7.6':
+    resolution: {integrity: sha512-6KSjliQAXK8ZLgFQO4B7iE4Rpf/B3rItzCFuXezBY/XIAGxOdLd7vRNK9/StRPwiS/yJsVbB7HKpW46B8tcEuQ==}
 
   '@types/methods@1.1.4':
     resolution: {integrity: sha512-ymXWVrDiCxTBE3+RIrrP533E70eA+9qu7zdWoHuOmGujkYtzf4HQF96b8nwHLqhuf4ykX61IGRIB38CC6/sImQ==}
@@ -3375,6 +3384,8 @@ snapshots:
     dependencies:
       '@types/ms': 2.1.0
       '@types/node': 26.6.11
+
+  '@types/luxon@3.7.6': {}
 
   '@types/methods@1.1.4': {}
 

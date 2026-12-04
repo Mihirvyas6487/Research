@@ -1,8 +1,7 @@
-import { Cluster, Item, PainPoint, Settings } from '@painradar/db';
+import { Cluster, Item, PainRecord, Settings } from '@painradar/db';
 import { computeClusterScore, type ClusterScoreWeights } from '@painradar/shared';
 import type { Logger } from 'pino';
 import { cosineSimilarity, tokenizeToVector } from '../clustering/similarity.js';
-import type { AnthropicClient } from '../llm/client.js';
 
 const DEFAULT_WEIGHTS: ClusterScoreWeights = {
   distinctItems: 0.3,
@@ -12,57 +11,30 @@ const DEFAULT_WEIGHTS: ClusterScoreWeights = {
   willingnessToPay: 0.15,
 };
 
-async function generateClusterLabel(
-  problems: string[],
-  llmClient?: AnthropicClient,
-): Promise<{ title: string; summary: string }> {
+function generateClusterLabel(problems: string[]): { title: string; summary: string } {
   const fallbackTitle = problems[0]?.slice(0, 80) || 'Recurring Pain Point';
   const fallbackSummary =
     problems.length === 1
       ? problems[0] || ''
       : `${problems.length} related user pain points reporting similar workflow friction.`;
 
-  if (!llmClient || !process.env.ANTHROPIC_API_KEY) {
-    return { title: fallbackTitle, summary: fallbackSummary };
-  }
-
-  try {
-    const res = await llmClient.complete({
-      system:
-        'You summarize groups of user pain points. Output ONLY valid JSON: {"title": "short neutral title (max 8 words)", "summary": "one neutral sentence"}.',
-      user: `Pain points:\n${problems
-        .slice(0, 10)
-        .map((p, i) => `${i + 1}. ${p}`)
-        .join('\n')}`,
-      maxTokens: 200,
-      temperature: 0.1,
-    });
-    const cleaned = res.text
-      .trim()
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/\s*```$/i, '');
-    const parsed = JSON.parse(cleaned) as { title?: string; summary?: string };
-    return {
-      title: parsed.title?.trim() || fallbackTitle,
-      summary: parsed.summary?.trim() || fallbackSummary,
-    };
-  } catch {
-    return { title: fallbackTitle, summary: fallbackSummary };
-  }
+  return { title: fallbackTitle, summary: fallbackSummary };
 }
 
 export async function processClusterJob(deps: {
-  llmClient?: AnthropicClient;
   logger: Logger;
 }): Promise<{ clustersUpdated: number; clustersCreated: number }> {
   const settings = await Settings.findOne({ singletonKey: 'global' }).lean();
   const similarityThreshold = settings?.thresholds?.clusterSimilarityMin ?? 0.45;
   const weights: ClusterScoreWeights = settings?.scoringWeights ?? DEFAULT_WEIGHTS;
 
-  const unclustered = await PainPoint.find({ clusterId: { $exists: false } }).lean();
-  const unclusteredNull = await PainPoint.find({ clusterId: null }).lean();
-  const pending = [...unclustered, ...unclusteredNull];
+  // Phase 1: cluster ONLY latest-generation, quote-verified, non-legacy PainRecords
+  const pending = await PainRecord.find({
+    isLatest: true,
+    quoteVerified: true,
+    legacy: { $ne: true },
+    $or: [{ clusterId: { $exists: false } }, { clusterId: null }],
+  }).lean();
 
   if (pending.length === 0) {
     return { clustersUpdated: 0, clustersCreated: 0 };
@@ -84,7 +56,9 @@ export async function processClusterJob(deps: {
   let clustersUpdated = 0;
 
   for (const pp of pending) {
-    const ppVec = tokenizeToVector(`${pp.who} ${pp.problem} ${pp.workaround ?? ''}`);
+    const ppVec = tokenizeToVector(
+      `${pp.whoHasIt ?? ''} ${pp.painStatement} ${pp.currentWorkaround ?? ''}`,
+    );
     let bestBucket: (typeof clusterBuckets)[number] | null = null;
     let bestSim = 0;
 
@@ -101,12 +75,12 @@ export async function processClusterJob(deps: {
       bestBucket.dirty = true;
     } else {
       const created = await Cluster.create({
-        title: pp.problem.slice(0, 80),
-        summary: pp.problem,
+        title: pp.painStatement.slice(0, 80),
+        summary: pp.painStatement,
         memberIds: [pp._id],
         distinctItems: 1,
         distinctSources: 1,
-        avgPain: pp.painLevel,
+        avgPain: pp.painIntensity,
         score: 1,
         firstSeen: pp.createdAt,
         lastSeen: pp.createdAt,
@@ -128,11 +102,18 @@ export async function processClusterJob(deps: {
   for (const bucket of clusterBuckets) {
     if (!bucket.dirty) continue;
 
-    const members = await PainPoint.find({ _id: { $in: bucket.memberIds } }).lean();
+    const members = await PainRecord.find({
+      _id: { $in: bucket.memberIds },
+      isLatest: true,
+      quoteVerified: true,
+      legacy: { $ne: true },
+    }).lean();
     if (members.length === 0) continue;
 
-    await PainPoint.updateMany(
-      { _id: { $in: bucket.memberIds } },
+    const activeMemberIds = members.map((m) => m._id);
+
+    await PainRecord.updateMany(
+      { _id: { $in: activeMemberIds } },
       { $set: { clusterId: bucket.id } },
     );
 
@@ -141,14 +122,18 @@ export async function processClusterJob(deps: {
     const distinctSources = new Set(items.map((i) => i.source)).size || 1;
 
     const avgPain = Number(
-      (members.reduce((acc, m) => acc + m.painLevel, 0) / members.length).toFixed(2),
+      (members.reduce((acc, m) => acc + m.painIntensity, 0) / members.length).toFixed(2),
     );
     const dates = members.map((m) => m.createdAt.getTime());
     const firstSeen = new Date(Math.min(...dates));
     const lastSeen = new Date(Math.max(...dates));
 
-    const hasStrongPaySignalCount = members.filter((m) => m.payingSignal === 'strong').length;
-    const hasWeakPaySignalCount = members.filter((m) => m.payingSignal === 'weak').length;
+    const hasStrongPaySignalCount = members.filter(
+      (m) => m.paySignal === 'pays_to_solve_this',
+    ).length;
+    const hasWeakPaySignalCount = members.filter(
+      (m) => m.paySignal === 'pays_for_category_only',
+    ).length;
 
     const { score, breakdown } = computeClusterScore(
       {
@@ -165,10 +150,7 @@ export async function processClusterJob(deps: {
 
     const label = bucket.titleLocked
       ? { title: bucket.title, summary: bucket.summary }
-      : await generateClusterLabel(
-          members.map((m) => m.problem),
-          deps.llmClient,
-        );
+      : generateClusterLabel(members.map((m) => m.painStatement));
 
     await Cluster.updateOne(
       { _id: bucket.id },
@@ -176,7 +158,7 @@ export async function processClusterJob(deps: {
         $set: {
           title: label.title,
           summary: label.summary,
-          memberIds: bucket.memberIds,
+          memberIds: activeMemberIds,
           distinctItems: itemIds.length,
           distinctSources,
           avgPain,

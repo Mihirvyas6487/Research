@@ -2,11 +2,12 @@ import {
   Cluster,
   Item,
   LlmUsage,
-  PainPoint,
+  PainRecord,
   Settings,
   Source,
   WatchTarget,
 } from '@painradar/db';
+import { getPacificDateKey } from '@painradar/worker';
 import { Router, type Router as ExpressRouter } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 
@@ -16,7 +17,7 @@ dashboardRouter.use(requireAuth);
 dashboardRouter.get('/summary', async (_req, res, next) => {
   try {
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const todayDate = new Date().toISOString().slice(0, 10);
+    const todayDate = getPacificDateKey();
 
     const [
       itemsLast7d,
@@ -31,7 +32,11 @@ dashboardRouter.get('/summary', async (_req, res, next) => {
       todaySpendAgg,
     ] = await Promise.all([
       Item.countDocuments({ createdAt: { $gte: since7d } }),
-      PainPoint.countDocuments({ createdAt: { $gte: since7d } }),
+      PainRecord.countDocuments({
+        createdAt: { $gte: since7d },
+        isLatest: true,
+        legacy: { $ne: true },
+      }),
       Cluster.countDocuments(),
       Item.countDocuments({ status: 'queued_for_extraction' }),
       Item.countDocuments({ status: 'filtered_out' }),
@@ -92,8 +97,8 @@ dashboardRouter.get('/top-clusters', async (_req, res, next) => {
 
 dashboardRouter.get('/feed', async (_req, res, next) => {
   try {
-    const recent = await PainPoint.find()
-      .sort({ painLevel: -1, createdAt: -1 })
+    const recent = await PainRecord.find({ isLatest: true, legacy: { $ne: true } })
+      .sort({ painIntensity: -1, createdAt: -1 })
       .limit(10)
       .lean();
     const itemIds = Array.from(new Set(recent.map((p) => String(p.itemId))));
@@ -108,11 +113,12 @@ dashboardRouter.get('/feed', async (_req, res, next) => {
         return {
           id: String(p._id),
           itemId: String(p.itemId),
-          who: p.who,
-          problem: p.problem,
-          painLevel: p.painLevel,
-          payingSignal: p.payingSignal,
-          evidenceQuote: p.evidenceQuote,
+          who: p.whoHasIt || p.authorLabel,
+          problem: p.painStatement,
+          painLevel: p.painIntensity,
+          payingSignal: p.paySignal || 'none',
+          evidenceQuote: p.verbatimQuote,
+          quoteVerified: p.quoteVerified,
           source: parent?.source ?? 'unknown',
           sourceUrl: parent?.url ?? '#',
           createdAt: p.createdAt.toISOString(),

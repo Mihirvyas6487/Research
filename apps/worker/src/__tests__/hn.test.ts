@@ -65,14 +65,15 @@ describe('HackerNewsConnector', () => {
     expect(item.url).toBe('https://news.ycombinator.com/item?id=41000001');
     expect(item.body).toContain('We do this manually every week & it takes 3 hours.');
     expect(item.topComments).toEqual([
-      { text: 'We built a quick script because nothing else worked.', score: 12 },
+      {
+        text: 'We built a quick script because nothing else worked.',
+        score: 12,
+        authorHandle: 'commenter_1',
+      },
     ]);
     expect(item.communityLabel).toBe('ask_hn');
+    expect(item.isPrivate).toBe(false);
+    expect(item.authorHandle).toBe('some_hn_user_should_not_be_stored');
     expect(item.contentHash).toMatch(/^[a-f0-9]{64}$/);
-
-    // Privacy check: no author fields anywhere
-    const serialized = JSON.stringify(item);
-    expect(serialized).not.toContain('some_hn_user_should_not_be_stored');
-    expect(serialized).not.toContain('commenter_1');
   });
 });
