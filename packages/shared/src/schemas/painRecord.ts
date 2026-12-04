@@ -83,6 +83,8 @@ export interface PainRecordDto {
   painStatement: string;
   verbatimQuote: string;
   quoteVerified: boolean;
+  quoteFragmented?: boolean;
+  payDowngraded?: boolean;
   whoHasIt: string | null;
   currentWorkaround: string | null;
   tools: string[];
@@ -99,6 +101,16 @@ export interface PainRecordDto {
   legacy: boolean;
   promptVersion: string;
   model: string;
+  createdAt: string;
+}
+
+export interface ExtractionTraceDto {
+  generation: number;
+  model: string;
+  promptVersion: string;
+  rawInput: string;
+  rawOutput: string;
+  cached: boolean;
   createdAt: string;
 }
 

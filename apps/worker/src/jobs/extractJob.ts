@@ -1,13 +1,18 @@
-import { Cluster, Item, LlmUsage, PainRecord, Settings } from '@painradar/db';
+import { Cluster, ExtractionTrace, Item, LlmUsage, PainRecord, Settings } from '@painradar/db';
 import {
   ExtractionV2ArraySchema,
   RESPONSE_SCHEMA_VERSION,
   type ExtractionV2Record,
+  type PaySignalV2,
   type TopComment,
 } from '@painradar/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
-import { verifyV2Quote } from '../llm/evidence.js';
+import {
+  containsPurchaseLanguage,
+  normalizeForQuoteMatch,
+  verifyV2QuoteWithDetails,
+} from '../llm/evidence.js';
 import {
   getPacificDateKey,
   PrivateInputRefusedError,
@@ -20,6 +25,8 @@ import { computeContentHash, decodeHtmlEntities } from '../utils/hash.js';
 export interface ExtractJobPayload {
   itemId: string;
   force?: boolean;
+  modelOverride?: string;
+  promptVersionOverride?: string;
 }
 
 export const EXTRACTION_V2_RESPONSE_SCHEMA: Record<string, unknown> = {
@@ -93,6 +100,74 @@ function stripJsonFences(raw: string): string {
     .replace(/^```\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
+}
+
+function tokenizeWords(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 0),
+  );
+}
+
+export function tokenJaccard(a: string, b: string): number {
+  const setA = tokenizeWords(a);
+  const setB = tokenizeWords(b);
+  if (setA.size === 0 && setB.size === 0) return 1;
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let intersection = 0;
+  for (const w of setA) {
+    if (setB.has(w)) intersection += 1;
+  }
+  const union = setA.size + setB.size - intersection;
+  return union === 0 ? 0 : intersection / union;
+}
+
+const CONFIDENCE_RANK: Record<string, number> = { high: 3, medium: 2, low: 1 };
+
+function scoreCandidateRecord(r: {
+  quoteVerified: boolean;
+  painIntensity: number;
+  confidence: string;
+  paySignal: PaySignalV2 | null;
+}): number {
+  return (
+    (r.quoteVerified ? 1000 : 0) +
+    r.painIntensity * 10 +
+    (CONFIDENCE_RANK[r.confidence] ?? 0) * 2 +
+    (r.paySignal && r.paySignal !== 'none' ? 1 : 0)
+  );
+}
+
+export function dedupePainRecords<
+  T extends {
+    authorKey: string;
+    painStatement: string;
+    verbatimQuote: string;
+    quoteVerified: boolean;
+    painIntensity: number;
+    confidence: string;
+    paySignal: PaySignalV2 | null;
+  },
+>(records: T[]): T[] {
+  const kept: T[] = [];
+  for (const candidate of records) {
+    const candidateQuoteNorm = normalizeForQuoteMatch(candidate.verbatimQuote);
+    const matchIdx = kept.findIndex((existing) => {
+      if (existing.authorKey !== candidate.authorKey) return false;
+      if (normalizeForQuoteMatch(existing.verbatimQuote) === candidateQuoteNorm) return true;
+      return tokenJaccard(existing.painStatement, candidate.painStatement) >= 0.8;
+    });
+
+    if (matchIdx === -1) {
+      kept.push(candidate);
+    } else if (scoreCandidateRecord(candidate) > scoreCandidateRecord(kept[matchIdx]!)) {
+      kept[matchIdx] = candidate;
+    }
+  }
+  return kept;
 }
 
 function buildAnonymizedThread(params: {
@@ -233,12 +308,16 @@ export async function processExtractJob(
           clusterId: null,
           authorLabel: r.authorLabel,
           authorHandle: r.authorHandle,
-          authorKey: r.authorHandle ? `${item.source}:${r.authorHandle}` : `${String(item._id)}:${r.authorLabel}`,
+          authorKey: r.authorHandle
+            ? `${item.source}:${r.authorHandle}`
+            : `${String(item._id)}:${r.authorLabel}`,
           postType: r.postType,
           evidenceVoice: r.evidenceVoice,
           painStatement: r.painStatement,
           verbatimQuote: r.verbatimQuote,
           quoteVerified: r.quoteVerified,
+          quoteFragmented: Boolean(r.quoteFragmented),
+          payDowngraded: Boolean(r.payDowngraded),
           whoHasIt: r.whoHasIt,
           currentWorkaround: r.currentWorkaround,
           tools: r.tools,
@@ -275,8 +354,11 @@ export async function processExtractJob(
   const maxInputChars = settings?.budgetCaps?.maxInputChars ?? 12000;
   const maxOutputTokens = Math.max(settings?.budgetCaps?.maxOutputTokens ?? 2048, 2048);
   const llmTier = settings?.llmTier ?? (process.env.LLM_TIER === 'paid' ? 'paid' : 'free');
-  const configuredModel = settings?.llmModels?.extraction?.trim() || undefined;
-  const prompt = loadPrompt('extraction', 'v2');
+  const configuredModel =
+    payload.modelOverride?.trim() || settings?.llmModels?.extraction?.trim() || undefined;
+  const promptVersion =
+    payload.promptVersionOverride?.trim() || settings?.promptVersions?.extraction?.trim() || 'v2.1';
+  const prompt = loadPrompt('extraction', promptVersion);
 
   const { userPrompt, authorMap, decodedSource } = buildAnonymizedThread({
     title: item.title,
@@ -334,7 +416,6 @@ export async function processExtractJob(
       }
 
       if (attempt === 0) {
-        // One repair retry sending the validation error back
         const repairPrompt = `${userPrompt}\n\nPREVIOUS OUTPUT FAILED VALIDATION:\n${validationError}\n\nFix the JSON array so it strictly matches the schema (including verbatim_quote <= 40 words).`;
         result = await deps.gateway.generateJson({
           systemPrompt: prompt.content,
@@ -366,6 +447,19 @@ export async function processExtractJob(
       }
     }
 
+    if (!item.isPrivate && ExtractionTrace?.create) {
+      await ExtractionTrace.create({
+        itemId: item._id,
+        generation: nextGeneration,
+        model: result.model,
+        promptVersion: prompt.version,
+        rawInput: userPrompt,
+        rawOutput: result.text,
+        cached: result.cached,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      });
+    }
+
     if (!validatedRecords) {
       item.status = 'extraction_failed';
       item.extractionError = `Validation failed after retry: ${validationError}`;
@@ -373,46 +467,64 @@ export async function processExtractJob(
       return { extractedCount: 0, cached: result.cached, generation: nextGeneration };
     }
 
-    if (validatedRecords.length > 0) {
-      const docs = validatedRecords.map((rec) => {
-        const { authorLabel, authorHandle, authorKey } = resolveAuthorInfo(
-          rec.author,
-          authorMap,
-          item.source,
-          String(item._id),
-        );
-        const quoteVerified = verifyV2Quote(rec.verbatim_quote, decodedSource);
+    const mappedDocs = validatedRecords.map((rec) => {
+      const { authorLabel, authorHandle, authorKey } = resolveAuthorInfo(
+        rec.author,
+        authorMap,
+        item.source,
+        String(item._id),
+      );
+      const quoteCheck = verifyV2QuoteWithDetails(rec.verbatim_quote, decodedSource);
 
-        return {
-          itemId: item._id,
-          clusterId: null,
-          authorLabel,
-          authorHandle,
-          authorKey,
-          postType: rec.post_type,
-          evidenceVoice: rec.evidence_voice,
-          painStatement: rec.pain_statement,
-          verbatimQuote: rec.verbatim_quote,
-          quoteVerified,
-          whoHasIt: rec.who_has_it,
-          currentWorkaround: rec.current_workaround,
-          tools: rec.tools_mentioned,
-          solutionStatus: rec.solution_status,
-          solvedBy: rec.solved_by,
-          paySignal: rec.pay_signal,
-          payEvidence: rec.pay_evidence,
-          frequencySignal: rec.frequency_signal,
-          painIntensity: rec.pain_intensity,
-          confidence: rec.confidence,
-          reason: rec.reason,
-          generation: nextGeneration,
-          isLatest: true,
-          legacy: false,
-          promptVersion: prompt.version,
-          model: result.model,
-        };
-      });
-      await PainRecord.insertMany(docs);
+      let paySignal: PaySignalV2 = rec.pay_signal;
+      let payDowngraded = false;
+      if (paySignal === 'pays_to_solve_this') {
+        const payQuoteOk = Boolean(
+          rec.pay_evidence && verifyV2QuoteWithDetails(rec.pay_evidence, decodedSource).quoteVerified,
+        );
+        const hasBuyLang = Boolean(rec.pay_evidence && containsPurchaseLanguage(rec.pay_evidence));
+        if (!payQuoteOk || !hasBuyLang) {
+          paySignal = 'none';
+          payDowngraded = true;
+        }
+      }
+
+      return {
+        itemId: item._id,
+        clusterId: null,
+        authorLabel,
+        authorHandle,
+        authorKey,
+        postType: rec.post_type,
+        evidenceVoice: rec.evidence_voice,
+        painStatement: rec.pain_statement,
+        verbatimQuote: rec.verbatim_quote,
+        quoteVerified: quoteCheck.quoteVerified,
+        quoteFragmented: quoteCheck.quoteFragmented,
+        payDowngraded,
+        whoHasIt: rec.who_has_it,
+        currentWorkaround: rec.current_workaround,
+        tools: rec.tools_mentioned,
+        solutionStatus: rec.solution_status,
+        solvedBy: rec.solved_by,
+        paySignal,
+        payEvidence: rec.pay_evidence,
+        frequencySignal: rec.frequency_signal,
+        painIntensity: rec.pain_intensity,
+        confidence: rec.confidence,
+        reason: rec.reason,
+        generation: nextGeneration,
+        isLatest: true,
+        legacy: false,
+        promptVersion: prompt.version,
+        model: result.model,
+      };
+    });
+
+    const dedupedDocs = dedupePainRecords(mappedDocs);
+
+    if (dedupedDocs.length > 0) {
+      await PainRecord.insertMany(dedupedDocs);
     }
 
     item.status = 'extracted';
@@ -423,7 +535,8 @@ export async function processExtractJob(
     deps.logger.info(
       {
         itemId: String(item._id),
-        extractedCount: validatedRecords.length,
+        extractedCount: dedupedDocs.length,
+        rawCount: mappedDocs.length,
         generation: nextGeneration,
         cached: result.cached,
       },
@@ -431,7 +544,7 @@ export async function processExtractJob(
     );
 
     return {
-      extractedCount: validatedRecords.length,
+      extractedCount: dedupedDocs.length,
       cached: result.cached,
       generation: nextGeneration,
     };

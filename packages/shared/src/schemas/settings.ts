@@ -31,7 +31,17 @@ export const UpdateSettingsSchema = z.object({
   llmTier: LlmTierSchema.optional(),
   llmModels: z
     .object({
-      extraction: z.string().trim().min(1).optional(),
+      extraction: z.string().trim().optional(),
+      comparison: z.string().trim().optional(),
+      analysis: z.string().trim().optional(),
+      concepts: z.string().trim().optional(),
+      critic: z.string().trim().optional(),
+      validation: z.string().trim().optional(),
+    })
+    .optional(),
+  promptVersions: z
+    .object({
+      extraction: z.enum(['v2', 'v2.1']).optional(),
     })
     .optional(),
   geminiLimits: z.record(GeminiModelLimitSchema).optional(),
@@ -61,6 +71,14 @@ export interface SettingsDto {
   };
   llmTier: LlmTier;
   llmModels: {
+    extraction: string;
+    comparison?: string;
+    analysis?: string;
+    concepts?: string;
+    critic?: string;
+    validation?: string;
+  };
+  promptVersions?: {
     extraction: string;
   };
   geminiLimits: Record<string, GeminiModelLimit>;

@@ -42,6 +42,16 @@ export function GoldenSetPage() {
     },
   });
 
+  const importSamplesMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ created: number; existing: number }>('/golden-set/import-samples', {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['golden-set'] });
+    },
+  });
+
   const cases = goldenQuery.data?.cases ?? [];
 
   return (
@@ -55,15 +65,25 @@ export function GoldenSetPage() {
             Side-by-side expected vs actual extraction v2 results for Section 10 tests 1–8.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => runMutation.mutate(undefined)}
-          disabled={runMutation.isPending}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-medium disabled:opacity-60"
-        >
-          <Play className="w-4 h-4" />
-          {runMutation.isPending ? 'Queuing...' : 'Run All Matched Cases'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => importSamplesMutation.mutate()}
+            disabled={importSamplesMutation.isPending}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
+          >
+            {importSamplesMutation.isPending ? 'Importing...' : 'Import Public Sample Items'}
+          </button>
+          <button
+            type="button"
+            onClick={() => runMutation.mutate(undefined)}
+            disabled={runMutation.isPending}
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-medium disabled:opacity-60"
+          >
+            <Play className="w-4 h-4" />
+            {runMutation.isPending ? 'Queuing...' : 'Run All Matched Cases'}
+          </button>
+        </div>
       </header>
 
       {runMutation.data && (

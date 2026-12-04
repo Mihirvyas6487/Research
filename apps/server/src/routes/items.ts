@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Item, PainPoint, PainRecord } from '@painradar/db';
+import { ExtractionTrace, Item, PainPoint, PainRecord } from '@painradar/db';
 import {
   ItemsQuerySchema,
   ManualImportRequestSchema,
@@ -208,9 +208,12 @@ itemsRouter.get('/:id', async (req, res, next) => {
     if (!item) {
       throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
     }
-    const [painPoints, painRecords] = await Promise.all([
+    const [painPoints, painRecords, latestTrace] = await Promise.all([
       PainPoint.find({ itemId: item._id }).lean(),
       PainRecord.find({ itemId: item._id }).sort({ generation: -1, createdAt: 1 }).lean(),
+      item.isPrivate
+        ? Promise.resolve(null)
+        : ExtractionTrace.findOne({ itemId: item._id }).sort({ generation: -1, createdAt: -1 }).lean(),
     ]);
     res.json({
       item: toItemDto(item),
@@ -237,6 +240,8 @@ itemsRouter.get('/:id', async (req, res, next) => {
         painStatement: r.painStatement,
         verbatimQuote: r.verbatimQuote,
         quoteVerified: r.quoteVerified,
+        quoteFragmented: Boolean(r.quoteFragmented),
+        payDowngraded: Boolean(r.payDowngraded),
         whoHasIt: r.whoHasIt,
         currentWorkaround: r.currentWorkaround,
         tools: r.tools,
@@ -255,6 +260,17 @@ itemsRouter.get('/:id', async (req, res, next) => {
         model: r.model,
         createdAt: r.createdAt.toISOString(),
       })),
+      latestTrace: latestTrace
+        ? {
+            generation: latestTrace.generation,
+            model: latestTrace.model,
+            promptVersion: latestTrace.promptVersion,
+            rawInput: latestTrace.rawInput,
+            rawOutput: latestTrace.rawOutput,
+            cached: latestTrace.cached,
+            createdAt: latestTrace.createdAt.toISOString(),
+          }
+        : null,
     });
   } catch (err) {
     next(err);

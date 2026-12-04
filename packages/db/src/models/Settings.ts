@@ -24,6 +24,14 @@ export interface ISettings extends Document {
   llmTier: 'free' | 'paid';
   llmModels: {
     extraction: string;
+    comparison?: string;
+    analysis?: string;
+    concepts?: string;
+    critic?: string;
+    validation?: string;
+  };
+  promptVersions: {
+    extraction: string;
   };
   geminiLimits: Record<
     string,
@@ -76,6 +84,14 @@ const SettingsSchema = new Schema<ISettings>(
     llmTier: { type: String, enum: ['free', 'paid'], default: 'free' },
     llmModels: {
       extraction: { type: String, default: '' },
+      comparison: { type: String, default: '' },
+      analysis: { type: String, default: '' },
+      concepts: { type: String, default: '' },
+      critic: { type: String, default: '' },
+      validation: { type: String, default: '' },
+    },
+    promptVersions: {
+      extraction: { type: String, default: 'v2.1' },
     },
     geminiLimits: {
       type: Schema.Types.Mixed,

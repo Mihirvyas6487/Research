@@ -1,4 +1,4 @@
-import type { TopComment } from '@painradar/shared';
+import { countWords, type TopComment } from '@painradar/shared';
 import { decodeHtmlEntities } from '../utils/hash.js';
 
 export function normalizeForQuoteMatch(input: string): string {
@@ -34,7 +34,11 @@ export function verifyEvidenceQuote(
   }
 
   const candidates = [source.title, source.body, ...source.topComments.map((c) => c.text)];
-  return candidates.some((part) => normalizeForQuoteMatch(part).includes(normalizedQuote));
+  return candidates.some((part) => normalizeWhitespaceMatch(part, normalizedQuote));
+}
+
+function normalizeWhitespaceMatch(candidate: string, normalizedQuote: string): boolean {
+  return normalizeForQuoteMatch(candidate).includes(normalizedQuote);
 }
 
 export function verifyV2Quote(
@@ -46,4 +50,61 @@ export function verifyV2Quote(
   },
 ): boolean {
   return verifyEvidenceQuote(quote, source, { minLength: 1 });
+}
+
+export function verifyV2QuoteWithDetails(
+  quote: string,
+  source: {
+    title: string;
+    body: string;
+    topComments: TopComment[];
+  },
+): { quoteVerified: boolean; quoteFragmented: boolean } {
+  const trimmed = quote.trim();
+  if (!trimmed) {
+    return { quoteVerified: false, quoteFragmented: false };
+  }
+
+  const hasEllipsis = /\.{3,}|…/.test(trimmed);
+  if (!hasEllipsis) {
+    return {
+      quoteVerified: verifyV2Quote(trimmed, source),
+      quoteFragmented: false,
+    };
+  }
+
+  const fragments = trimmed
+    .split(/\.{3,}|…/)
+    .map((part) => normalizeForQuoteMatch(part))
+    .filter((part) => countWords(part) >= 4);
+
+  if (fragments.length === 0) {
+    return { quoteVerified: false, quoteFragmented: false };
+  }
+
+  const candidates = [source.title, source.body, ...source.topComments.map((c) => c.text)].map(
+    normalizeForQuoteMatch,
+  );
+
+  const allFragmentsInOrder = candidates.some((candidate) => {
+    let cursor = 0;
+    for (const frag of fragments) {
+      const idx = candidate.indexOf(frag, cursor);
+      if (idx === -1) return false;
+      cursor = idx + frag.length;
+    }
+    return true;
+  });
+
+  if (allFragmentsInOrder) {
+    return { quoteVerified: true, quoteFragmented: true };
+  }
+  return { quoteVerified: false, quoteFragmented: false };
+}
+
+export function containsPurchaseLanguage(text: string): boolean {
+  if (!text) return false;
+  return /\b(pay|paid|paying|subscribe|subscribed|subscription|buy|bought|price|pricing|budget|budgeted|license|licensed|cost|costs|costing)\b|\$/i.test(
+    text,
+  );
 }

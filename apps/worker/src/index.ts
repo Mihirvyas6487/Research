@@ -11,7 +11,13 @@ export {
   requireLlmModel,
 } from './llm/gateway.js';
 export { processExtractJob } from './jobs/extractJob.js';
-export { verifyV2Quote, verifyEvidenceQuote, normalizeForQuoteMatch } from './llm/evidence.js';
+export {
+  verifyV2Quote,
+  verifyV2QuoteWithDetails,
+  verifyEvidenceQuote,
+  normalizeForQuoteMatch,
+  containsPurchaseLanguage,
+} from './llm/evidence.js';
 export { decodeHtmlEntities, stripHtmlToText, computeContentHash } from './utils/hash.js';
 export { loadPrompt } from './llm/promptRegistry.js';
 import { GoogleSheetsConnector } from './connectors/googlesheets.js';

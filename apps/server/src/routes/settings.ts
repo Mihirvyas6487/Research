@@ -46,8 +46,13 @@ settingsRouter.patch('/', validateBody(UpdateSettingsSchema), async (req: Authen
       setOps.blocklistedCommunities = body.blocklistedCommunities;
     }
     if (body.llmTier !== undefined) setOps.llmTier = body.llmTier;
-    if (body.llmModels?.extraction !== undefined) {
-      setOps['llmModels.extraction'] = body.llmModels.extraction;
+    if (body.llmModels) {
+      for (const [k, v] of Object.entries(body.llmModels)) {
+        if (v !== undefined) setOps[`llmModels.${k}`] = v;
+      }
+    }
+    if (body.promptVersions?.extraction !== undefined) {
+      setOps['promptVersions.extraction'] = body.promptVersions.extraction;
     }
     if (body.geminiLimits !== undefined) setOps.geminiLimits = body.geminiLimits;
     if (body.retentionDays !== undefined) setOps.retentionDays = body.retentionDays;

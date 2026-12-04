@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ExtractionV2ArraySchema } from '@painradar/shared';
-import { verifyV2Quote } from '../llm/evidence.js';
+import {
+  containsPurchaseLanguage,
+  verifyV2Quote,
+  verifyV2QuoteWithDetails,
+} from '../llm/evidence.js';
 import { loadPrompt } from '../llm/promptRegistry.js';
 import { computeContentHash, decodeHtmlEntities, stripHtmlToText } from '../utils/hash.js';
 
@@ -51,10 +55,49 @@ describe('Extraction v2 text cleaning, quote verification & schema', () => {
     expect(parsed.success).toBe(false);
   });
 
-  it('loads versioned extraction.v2.md prompt with contentHash', () => {
+  it('loads versioned extraction.v2.md and extraction.v2.1.md prompts with contentHash', () => {
     const prompt = loadPrompt('extraction', 'v2');
     expect(prompt.version).toBe('v2');
     expect(prompt.content).toContain('Return a JSON ARRAY with one record per distinct person');
     expect(prompt.contentHash).toMatch(/^[a-f0-9]{64}$/);
+
+    const prompt21 = loadPrompt('extraction', 'v2.1');
+    expect(prompt21.version).toBe('v2.1');
+    expect(prompt21.content).toContain('ONE contiguous span copied exactly');
+    expect(prompt21.contentHash).not.toBe(prompt.contentHash);
+  });
+
+  it('verifies ellipsis quotes only when 4+ word fragments appear in order (Test 16)', () => {
+    const source = {
+      title: 'Ask HN: Context management',
+      body: 'I use a gitignored ADR directory in all of my repos right now. There is no tool needed. Also I tend to use a gitignored status doc for resuming where I left off.',
+      topComments: [],
+    };
+
+    const validEllipsis = verifyV2QuoteWithDetails(
+      'I use a gitignored ADR directory in all of my repos right now ... Also I tend to use a gitignored status doc for resuming',
+      source,
+    );
+    expect(validEllipsis.quoteVerified).toBe(true);
+    expect(validEllipsis.quoteFragmented).toBe(true);
+
+    const outOfOrder = verifyV2QuoteWithDetails(
+      'Also I tend to use a gitignored status doc ... I use a gitignored ADR directory in all',
+      source,
+    );
+    expect(outOfOrder.quoteVerified).toBe(false);
+    expect(outOfOrder.quoteFragmented).toBe(false);
+
+    const missingFragment = verifyV2QuoteWithDetails(
+      'I use a gitignored ADR directory ... this fragment does not exist anywhere',
+      source,
+    );
+    expect(missingFragment.quoteVerified).toBe(false);
+  });
+
+  it('detects purchase language in pay_evidence', () => {
+    expect(containsPurchaseLanguage('We pay $49/month for this tool.')).toBe(true);
+    expect(containsPurchaseLanguage('We budgeted $2k for a license.')).toBe(true);
+    expect(containsPurchaseLanguage('Use my Johnny.Decimal system.')).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ export * from './models/WatchTarget.js';
 export * from './models/Item.js';
 export * from './models/PainPoint.js';
 export * from './models/PainRecord.js';
+export * from './models/ExtractionTrace.js';
 export * from './models/GoldenTestMapping.js';
 export * from './models/LlmUsage.js';
 export * from './models/Cluster.js';

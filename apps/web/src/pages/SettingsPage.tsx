@@ -35,6 +35,8 @@ export function SettingsPage() {
   const [maxOutputTokens, setMaxOutputTokens] = useState(1200);
   const [llmTier, setLlmTier] = useState<'free' | 'paid'>('free');
   const [extractionModel, setExtractionModel] = useState('');
+  const [comparisonModel, setComparisonModel] = useState('');
+  const [extractionPromptVersion, setExtractionPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
   const [geminiRpm, setGeminiRpm] = useState(2);
   const [geminiTpm, setGeminiTpm] = useState(32000);
   const [geminiRpd, setGeminiRpd] = useState(20);
@@ -134,6 +136,10 @@ export function SettingsPage() {
     setMaxOutputTokens(s.budgetCaps.maxOutputTokens);
     setLlmTier(s.llmTier ?? 'free');
     setExtractionModel(s.llmModels?.extraction ?? '');
+    setComparisonModel(s.llmModels?.comparison ?? '');
+    setExtractionPromptVersion(
+      s.promptVersions?.extraction === 'v2' ? 'v2' : 'v2.1',
+    );
     const modelKey = s.llmModels?.extraction?.trim() || 'default';
     const lim = s.geminiLimits?.[modelKey] ?? s.geminiLimits?.default;
     if (lim) {
@@ -154,7 +160,13 @@ export function SettingsPage() {
           thresholds: { signalScoreMin, maxItemAgeDays },
           budgetCaps: { dailyUsdCap, maxInputChars, maxOutputTokens },
           llmTier,
-          llmModels: { extraction: extractionModel.trim() },
+          llmModels: {
+            extraction: extractionModel.trim(),
+            comparison: comparisonModel.trim(),
+          },
+          promptVersions: {
+            extraction: extractionPromptVersion,
+          },
           geminiLimits: {
             [modelKey]: {
               rpm: geminiRpm,
@@ -296,6 +308,19 @@ export function SettingsPage() {
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">
+              Extraction Prompt Version
+            </label>
+            <select
+              value={extractionPromptVersion}
+              onChange={(e) => setExtractionPromptVersion(e.target.value as 'v2' | 'v2.1')}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="v2.1">v2.1 (tuned rules — recommended)</option>
+              <option value="v2">v2 (original)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
               Extraction Model (optional override of LLM_MODEL)
             </label>
             <input
@@ -303,6 +328,18 @@ export function SettingsPage() {
               value={extractionModel}
               onChange={(e) => setExtractionModel(e.target.value)}
               placeholder="Uses LLM_MODEL env var if blank"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Comparison Model (optional for compare:models)
+            </label>
+            <input
+              type="text"
+              value={comparisonModel}
+              onChange={(e) => setComparisonModel(e.target.value)}
+              placeholder="e.g. gemini-2.5-flash"
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
           </div>

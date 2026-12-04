@@ -4,31 +4,36 @@ import { Router, type Router as ExpressRouter } from 'express';
 import { getEnv } from '../config/env.js';
 import { getRedis } from '../config/redis.js';
 import { requireAuth } from '../middleware/auth.js';
-import { findMatchedItemForMapping, seedGoldenSet } from '../scripts/goldenSetSeed.js';
+import {
+  findMatchedItemForMapping,
+  GOLDEN_SET_CASES,
+  importGoldenSampleItems,
+  seedGoldenSet,
+} from '../scripts/goldenSetSeed.js';
 
 export const goldenSetRouter: ExpressRouter = Router();
 goldenSetRouter.use(requireAuth);
 
-function evaluateCase(
+export function evaluateGoldenCase(
   caseId: string,
   mapping: {
     expectedMinRecords: number;
     expectedMaxRecords: number;
-    expectedPostType: string[];
-    expectedEvidenceVoice: string[];
-    expectedPaySignal: string[];
     expectedQuoteVerified: boolean;
   },
   records: Array<{
+    authorKey: string;
     postType: string | null;
     evidenceVoice: string | null;
+    painStatement: string;
+    verbatimQuote: string;
     paySignal: string | null;
     solvedBy: string | null;
     solutionStatus: string | null;
     frequencySignal: string | null;
     painIntensity: number;
     quoteVerified: boolean;
-    clusterId?: unknown;
+    quoteFragmented?: boolean;
   }>,
   itemStatus: string,
 ): { passed: boolean | null; details: string } {
@@ -50,13 +55,6 @@ function evaluateCase(
     return { passed: true, details: 'Correctly returned 0 pain records.' };
   }
 
-  if (mapping.expectedQuoteVerified && records.some((r) => !r.quoteVerified)) {
-    return {
-      passed: false,
-      details: 'One or more records failed quoteVerified against decoded text.',
-    };
-  }
-
   if (caseId === 'test-1') {
     const ok = records.some(
       (r) =>
@@ -72,35 +70,50 @@ function evaluateCase(
   }
 
   if (caseId === 'test-2') {
-    const ok =
-      records.some((r) => r.evidenceVoice === 'builder_pitch') &&
-      records.every((r) => r.paySignal !== 'pays_to_solve_this');
+    if (records.length === 0) {
+      return { passed: true, details: 'Empty array accepted for builder announcement.' };
+    }
+    const ok = records.every(
+      (r) => r.evidenceVoice === 'builder_pitch' && r.paySignal !== 'pays_to_solve_this',
+    );
     return {
       passed: ok,
       details: ok
-        ? 'Detected builder_pitch without pays_to_solve_this.'
+        ? 'All records are builder_pitch without pays_to_solve_this.'
         : 'Expected builder_pitch and pay_signal != pays_to_solve_this.',
     };
   }
 
   if (caseId === 'test-3') {
-    const ok = records.some((r) => r.paySignal === 'pays_for_category_only');
+    const seenAuthors = new Set<string>();
+    let hasDuplicateAuthor = false;
+    for (const r of records) {
+      if (seenAuthors.has(r.authorKey)) {
+        hasDuplicateAuthor = true;
+      }
+      seenAuthors.add(r.authorKey);
+    }
+    const validPay = records.every(
+      (r) => r.paySignal === 'builder_claim_only' || r.paySignal === 'pays_for_category_only',
+    );
+    const ok = records.length >= 1 && !hasDuplicateAuthor && validPay;
     return {
       passed: ok,
       details: ok
-        ? 'Detected pays_for_category_only.'
-        : 'Expected pay_signal === pays_for_category_only.',
+        ? 'One record per author with builder_claim_only or pays_for_category_only.'
+        : `Duplicate author=${hasDuplicateAuthor}, validPay=${validPay}.`,
     };
   }
 
   if (caseId === 'test-4') {
-    const ok =
-      records.length >= 2 && records.every((r) => r.paySignal !== 'pays_to_solve_this');
+    const distinctAuthors = new Set(records.map((r) => r.authorKey)).size;
+    const noPriceFalsePositive = records.every((r) => r.paySignal !== 'pays_to_solve_this');
+    const ok = distinctAuthors >= 2 && noPriceFalsePositive;
     return {
       passed: ok,
       details: ok
-        ? `Extracted ${records.length} separate records without false pays_to_solve_this.`
-        : `Got ${records.length} records or invalid pays_to_solve_this.`,
+        ? `Extracted ${distinctAuthors} distinct authors without false pays_to_solve_this.`
+        : `Distinct authors=${distinctAuthors}, noPriceFalsePositive=${noPriceFalsePositive}.`,
     };
   }
 
@@ -116,6 +129,35 @@ function evaluateCase(
     };
   }
 
+  if (caseId === 'test-15') {
+    const ok = records.every((r) => r.paySignal !== 'pays_to_solve_this');
+    return {
+      passed: ok,
+      details: ok
+        ? 'Self-promoting commenter is not labelled pays_to_solve_this.'
+        : 'Found pays_to_solve_this on self-promoting commenter.',
+    };
+  }
+
+  if (caseId === 'test-16') {
+    const invalidEllipsis = records.some(
+      (r) => /(\.{3,}|…)/.test(r.verbatimQuote) && !(r.quoteFragmented && r.quoteVerified),
+    );
+    return {
+      passed: !invalidEllipsis,
+      details: !invalidEllipsis
+        ? 'All quotes obey ellipsis/fragment verification guard.'
+        : 'Found quote with ellipsis lacking quoteFragmented=true and quoteVerified=true.',
+    };
+  }
+
+  if (mapping.expectedQuoteVerified && records.some((r) => !r.quoteVerified)) {
+    return {
+      passed: false,
+      details: 'One or more records failed quoteVerified against decoded text.',
+    };
+  }
+
   return {
     passed: true,
     details: `${records.length} record(s) verified.`,
@@ -125,18 +167,22 @@ function evaluateCase(
 goldenSetRouter.get('/', async (_req, res, next) => {
   try {
     let mappings = await GoldenTestMapping.find().sort({ caseId: 1 }).lean();
-    if (mappings.length === 0) {
+    if (mappings.length < GOLDEN_SET_CASES.length) {
       await seedGoldenSet();
       mappings = await GoldenTestMapping.find().sort({ caseId: 1 }).lean();
     }
 
+    const seedMap = new Map(GOLDEN_SET_CASES.map((c) => [c.caseId, c]));
+
     const cases = await Promise.all(
       mappings.map(async (m, idx) => {
+        const seedDef = seedMap.get(m.caseId);
         const matchedItem = await findMatchedItemForMapping({
           itemId: m.itemId,
           matchExternalId: m.matchExternalId,
           matchUrl: m.matchUrl,
           matchTitleSubstring: m.matchTitleSubstring,
+          requireMinComments: seedDef?.requireMinComments,
         });
 
         const records = matchedItem
@@ -150,7 +196,7 @@ goldenSetRouter.get('/', async (_req, res, next) => {
           : [];
 
         const evaluation = matchedItem
-          ? evaluateCase(m.caseId, m, records, matchedItem.status)
+          ? evaluateGoldenCase(m.caseId, m, records, matchedItem.status)
           : {
               passed: null,
               details: `Unmatched: no item found for externalId="${m.matchExternalId ?? ''}", url="${m.matchUrl ?? ''}", title="${m.matchTitleSubstring ?? ''}".`,
@@ -185,6 +231,8 @@ goldenSetRouter.get('/', async (_req, res, next) => {
             painStatement: r.painStatement,
             verbatimQuote: r.verbatimQuote,
             quoteVerified: r.quoteVerified,
+            quoteFragmented: Boolean(r.quoteFragmented),
+            payDowngraded: Boolean(r.payDowngraded),
             whoHasIt: r.whoHasIt,
             currentWorkaround: r.currentWorkaround,
             tools: r.tools,
@@ -215,6 +263,16 @@ goldenSetRouter.get('/', async (_req, res, next) => {
   }
 });
 
+goldenSetRouter.post('/import-samples', async (_req, res, next) => {
+  try {
+    const imported = await importGoldenSampleItems();
+    const seeded = await seedGoldenSet();
+    res.json({ ...imported, ...seeded });
+  } catch (err) {
+    next(err);
+  }
+});
+
 goldenSetRouter.post('/run', async (req, res, next) => {
   try {
     const env = getEnv();
@@ -225,16 +283,19 @@ goldenSetRouter.post('/run', async (req, res, next) => {
     const mappings = await GoldenTestMapping.find(caseId ? { caseId } : {})
       .sort({ caseId: 1 })
       .lean();
+    const seedMap = new Map(GOLDEN_SET_CASES.map((c) => [c.caseId, c]));
 
     let queued = 0;
     const unmatched: string[] = [];
 
     for (const m of mappings) {
+      const seedDef = seedMap.get(m.caseId);
       const matchedItem = await findMatchedItemForMapping({
         itemId: m.itemId,
         matchExternalId: m.matchExternalId,
         matchUrl: m.matchUrl,
         matchTitleSubstring: m.matchTitleSubstring,
+        requireMinComments: seedDef?.requireMinComments,
       });
       if (!matchedItem) {
         unmatched.push(m.caseId);

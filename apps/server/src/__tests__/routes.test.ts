@@ -161,6 +161,13 @@ vi.mock('@painradar/db', () => ({
       }),
     })),
   },
+  ExtractionTrace: {
+    findOne: vi.fn(() => ({
+      sort: () => ({
+        lean: async () => null,
+      }),
+    })),
+  },
   LlmUsage: {
     aggregate: vi.fn(async () => [{ total: 0.12, cost: 0.12, inputTokens: 1000, outputTokens: 200 }]),
   },

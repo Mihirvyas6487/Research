@@ -19,6 +19,8 @@ export interface IPainRecord {
   painStatement: string;
   verbatimQuote: string;
   quoteVerified: boolean;
+  quoteFragmented: boolean;
+  payDowngraded: boolean;
   whoHasIt: string | null;
   currentWorkaround: string | null;
   tools: string[];
@@ -59,6 +61,8 @@ const PainRecordSchema = new Schema<IPainRecord>(
     painStatement: { type: String, required: true },
     verbatimQuote: { type: String, required: true },
     quoteVerified: { type: Boolean, required: true, default: false, index: true },
+    quoteFragmented: { type: Boolean, required: true, default: false },
+    payDowngraded: { type: Boolean, required: true, default: false },
     whoHasIt: { type: String, default: null },
     currentWorkaround: { type: String, default: null },
     tools: { type: [String], default: [] },

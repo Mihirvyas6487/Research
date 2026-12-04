@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ItemDto, PainRecordDto } from '@painradar/shared';
+import type { ExtractionTraceDto, ItemDto, PainRecordDto } from '@painradar/shared';
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles } from 'lucide-react';
 import { apiFetch } from '../api/client';
 
@@ -21,6 +21,7 @@ interface ItemDetailResponse {
     evidenceQuote: string;
   }>;
   painRecords?: PainRecordDto[];
+  latestTrace?: ExtractionTraceDto | null;
 }
 
 export function ExplorePage() {
@@ -30,6 +31,7 @@ export function ExplorePage() {
   const [source, setSource] = useState('');
   const [needsReview, setNeedsReview] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [showRawTrace, setShowRawTrace] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['item-detail', expandedId],
@@ -169,7 +171,10 @@ export function ExplorePage() {
                 return (
                   <React.Fragment key={item.id}>
                     <tr
-                      onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                      onClick={() => {
+                        setExpandedId(isExpanded ? null : item.id);
+                        setShowRawTrace(false);
+                      }}
                       className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40"
                     >
                       <td className="px-3 py-3">
@@ -233,9 +238,41 @@ export function ExplorePage() {
                           )}
                           {detailQuery.data?.painRecords && detailQuery.data.painRecords.length > 0 && (
                             <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
-                              <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                                Extraction v2 Records
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                                  Extraction v2 Records
+                                </div>
+                                {detailQuery.data?.latestTrace && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowRawTrace((v) => !v)}
+                                    className="rounded border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    {showRawTrace ? 'Hide raw input/output' : 'Show raw input/output'}
+                                  </button>
+                                )}
                               </div>
+                              {showRawTrace && detailQuery.data?.latestTrace && (
+                                <div className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 p-3 space-y-2 text-xs">
+                                  <div className="text-[11px] text-slate-500">
+                                    Model: <strong>{detailQuery.data.latestTrace.model}</strong> · Prompt:{' '}
+                                    <strong>{detailQuery.data.latestTrace.promptVersion}</strong> · Gen{' '}
+                                    {detailQuery.data.latestTrace.generation}
+                                  </div>
+                                  <div>
+                                    <div className="font-semibold mb-1">Raw Input Sent to Gemini</div>
+                                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-white dark:bg-slate-950 p-2 text-[11px]">
+                                      {detailQuery.data.latestTrace.rawInput}
+                                    </pre>
+                                  </div>
+                                  <div>
+                                    <div className="font-semibold mb-1">Raw Model Output</div>
+                                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-white dark:bg-slate-950 p-2 text-[11px]">
+                                      {detailQuery.data.latestTrace.rawOutput}
+                                    </pre>
+                                  </div>
+                                </div>
+                              )}
                               {detailQuery.data.painRecords.map((rec) => (
                                 <div
                                   key={rec.id}
@@ -258,11 +295,16 @@ export function ExplorePage() {
                                       )}
                                       {rec.quoteVerified ? (
                                         <span className="rounded bg-emerald-100 dark:bg-emerald-950 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
-                                          quote verified
+                                          {rec.quoteFragmented ? 'quote verified (fragmented)' : 'quote verified'}
                                         </span>
                                       ) : (
                                         <span className="rounded bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                                           needs review
+                                        </span>
+                                      )}
+                                      {rec.payDowngraded && (
+                                        <span className="rounded bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-300">
+                                          pay downgraded
                                         </span>
                                       )}
                                       <span>· {rec.evidenceVoice}</span>

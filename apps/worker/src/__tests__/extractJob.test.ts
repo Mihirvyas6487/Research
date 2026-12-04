@@ -25,6 +25,7 @@ const mockItemDoc = {
 
 const createdRecords: Record<string, unknown>[] = [];
 const createdUsage: Record<string, unknown>[] = [];
+const createdTraces: Record<string, unknown>[] = [];
 const updatedClusters: unknown[] = [];
 let existingRecordsForItem: Record<string, unknown>[] = [];
 let siblingItem: Record<string, unknown> | null = null;
@@ -50,6 +51,12 @@ vi.mock('@painradar/db', () => ({
   LlmUsage: {
     create: vi.fn(async (doc: Record<string, unknown>) => {
       createdUsage.push(doc);
+      return doc;
+    }),
+  },
+  ExtractionTrace: {
+    create: vi.fn(async (doc: Record<string, unknown>) => {
+      createdTraces.push(doc);
       return doc;
     }),
   },
@@ -79,6 +86,7 @@ describe('processExtractJob (v2)', () => {
   beforeEach(() => {
     createdRecords.length = 0;
     createdUsage.length = 0;
+    createdTraces.length = 0;
     updatedClusters.length = 0;
     existingRecordsForItem = [];
     siblingItem = null;
@@ -239,5 +247,68 @@ describe('processExtractJob (v2)', () => {
     expect(res.extractedCount).toBe(0);
     expect(mockItemDoc.status).toBe('extraction_failed');
     expect(mockItemDoc.extractionError).toContain('LLM_TIER=free');
+    expect(createdTraces).toHaveLength(0);
+  });
+
+  it('downgrades pays_to_solve_this when pay_evidence lacks quote match or purchase language, and dedupes near-identical author pains', async () => {
+    const generateJson = vi.fn().mockResolvedValueOnce({
+      text: JSON.stringify([
+        {
+          author: 'post author',
+          post_type: 'question',
+          evidence_voice: 'first_hand_experience',
+          pain_statement: 'Founders spend hours reconciling Stripe CSV payouts every Friday.',
+          verbatim_quote:
+            'Every Friday I spend 3 hours exporting CSVs from Stripe and matching fees manually.',
+          who_has_it: 'SaaS founders',
+          current_workaround: 'Manual CSV export',
+          tools_mentioned: ['Stripe'],
+          solution_status: 'unsolved',
+          solved_by: null,
+          pay_signal: 'pays_to_solve_this',
+          pay_evidence: 'Every Friday I spend 3 hours exporting CSVs from Stripe.',
+          frequency_signal: 'weekly',
+          pain_intensity: 4,
+          confidence: 'high',
+          reason: 'No purchase language in pay_evidence.',
+        },
+        {
+          author: 'post author',
+          post_type: 'question',
+          evidence_voice: 'first_hand_experience',
+          pain_statement: 'Founders spend hours reconciling Stripe CSV payouts on Friday.',
+          verbatim_quote:
+            'Every Friday I spend 3 hours exporting CSVs from Stripe and matching fees manually.',
+          who_has_it: 'SaaS founders',
+          current_workaround: 'Manual CSV export',
+          tools_mentioned: ['Stripe'],
+          solution_status: 'unsolved',
+          solved_by: null,
+          pay_signal: 'none',
+          pay_evidence: null,
+          frequency_signal: 'weekly',
+          pain_intensity: 3,
+          confidence: 'medium',
+          reason: 'Duplicate near-identical pain for same author.',
+        },
+      ]),
+      inputTokens: 100,
+      outputTokens: 150,
+      estimatedCost: 0,
+      cached: false,
+      model: 'gemini-test-model',
+      promptVersion: 'v2.1',
+    });
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.extractedCount).toBe(1);
+    expect(createdRecords).toHaveLength(1);
+    expect(createdRecords[0]?.paySignal).toBe('none');
+    expect(createdRecords[0]?.payDowngraded).toBe(true);
+    expect(createdTraces).toHaveLength(1);
   });
 });

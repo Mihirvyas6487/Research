@@ -11,6 +11,7 @@
     "seed": "tsx src/scripts/seed.ts",
     "seed:golden": "tsx src/scripts/goldenSetSeed.ts",
     "migrate:pain-records": "tsx src/scripts/migratePainRecords.ts",
+    "compare:models": "tsx src/scripts/compareModels.ts",
     "test": "vitest run"
   },
   "dependencies": {
