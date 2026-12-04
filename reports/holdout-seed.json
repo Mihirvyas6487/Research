@@ -1,0 +1,149 @@
+{
+  "seed": 20261204,
+  "generatedAt": "2026-12-04T13:04:26.071Z",
+  "total": 20,
+  "aboveFilterCount": 10,
+  "filteredOutCount": 10,
+  "items": [
+    {
+      "id": "6b101c5e60930c7c34b045e9",
+      "externalId": "50493498",
+      "status": "queued_for_extraction",
+      "signalScore": 3.65,
+      "title": "Ask HN: OpenAI Astra post-launch slump?"
+    },
+    {
+      "id": "6b101c6560930c7c34b04729",
+      "externalId": "50378643",
+      "status": "queued_for_extraction",
+      "signalScore": 5.35,
+      "title": "Show HN: Firenook – Firebase emulators in Rust: 40× faster writes, 10× less RAM"
+    },
+    {
+      "id": "6b101c5960930c7c34b04539",
+      "externalId": "50698816",
+      "status": "queued_for_extraction",
+      "signalScore": 3.09,
+      "title": "Ask HN: How do you handle restarts during long outbound HTTP requests?"
+    },
+    {
+      "id": "6b101c9660930c7c34b04908",
+      "externalId": "50690687",
+      "status": "queued_for_extraction",
+      "signalScore": 3.33,
+      "title": "Show HN: Flat fee inference limited by speed, not tokens"
+    },
+    {
+      "id": "6b101c6660930c7c34b0472e",
+      "externalId": "50455811",
+      "status": "queued_for_extraction",
+      "signalScore": 5.18,
+      "title": "Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents"
+    },
+    {
+      "id": "6b101c6660930c7c34b04747",
+      "externalId": "50351404",
+      "status": "queued_for_extraction",
+      "signalScore": 4.61,
+      "title": "Show HN: Bema: Work messaging built for humans"
+    },
+    {
+      "id": "6b101c5c60930c7c34b045a8",
+      "externalId": "50715415",
+      "status": "queued_for_extraction",
+      "signalScore": 3.53,
+      "title": "Show HN: GoModel – an open-source AI gateway – LiteLLM alternative"
+    },
+    {
+      "id": "6b101c5860930c7c34b04537",
+      "externalId": "50724857",
+      "status": "queued_for_extraction",
+      "signalScore": 3.8,
+      "title": "Show HN: Open-Source Tour of Python"
+    },
+    {
+      "id": "6b101c6360930c7c34b046d5",
+      "externalId": "50441350",
+      "status": "queued_for_extraction",
+      "signalScore": 5.28,
+      "title": "Show HN: Aircad – Professional drafting and 3D modeling in the browser"
+    },
+    {
+      "id": "6b10ce20885b72ae480a3f4b",
+      "externalId": "50730306",
+      "status": "queued_for_extraction",
+      "signalScore": 3.83,
+      "title": "Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU"
+    },
+    {
+      "id": "6b101c5a60930c7c34b04558",
+      "externalId": "50661473",
+      "status": "filtered_out",
+      "signalScore": 1.74,
+      "title": "Show HN: Scolast – AI tutor for autodidacts inspired by Bloom's 2 sigma problem"
+    },
+    {
+      "id": "6b101c6460930c7c34b046ed",
+      "externalId": "50721503",
+      "status": "filtered_out",
+      "signalScore": 2.71,
+      "title": "Did social media kill personal spaces on the internet?"
+    },
+    {
+      "id": "6b1237f7ae92c0596c3d36f8",
+      "externalId": "50748009",
+      "status": "filtered_out",
+      "signalScore": 0.24,
+      "title": "Show HN: VeriSky Sail – when to leave on a sailing passage, checked in 5 models"
+    },
+    {
+      "id": "6b101c6960930c7c34b047b0",
+      "externalId": "50602226",
+      "status": "filtered_out",
+      "signalScore": 1.88,
+      "title": "A pay-once alternative to subscription AI photo trend apps"
+    },
+    {
+      "id": "6b113a1482bd760e9b9e25b4",
+      "externalId": "50741893",
+      "status": "filtered_out",
+      "signalScore": 1.79,
+      "title": "What will the pace of software dev look like once agents take over?"
+    },
+    {
+      "id": "6b10ce16885b72ae480a3eb2",
+      "externalId": "50735882",
+      "status": "filtered_out",
+      "signalScore": 1.48,
+      "title": "Ask HN: Could I make a better Minecraft proxy than Velocity?"
+    },
+    {
+      "id": "6b101c5960930c7c34b0453e",
+      "externalId": "50727434",
+      "status": "filtered_out",
+      "signalScore": 0.24,
+      "title": "Overfitting checks we run before shipping a strategy"
+    },
+    {
+      "id": "6b12a1f0ad18292e25d9d90a",
+      "externalId": "50757658",
+      "status": "filtered_out",
+      "signalScore": 1.24,
+      "title": "Show HN: 7 years from \"Yelp for sales\" to a business recommendation engine"
+    },
+    {
+      "id": "6b10ce1d885b72ae480a3f29",
+      "externalId": "50731131",
+      "status": "filtered_out",
+      "signalScore": 0.69,
+      "title": "Show HN: Fishoid has an underwater Christmas tree to decorate and Advent games"
+    },
+    {
+      "id": "6b101c5860930c7c34b04527",
+      "externalId": "50724817",
+      "status": "filtered_out",
+      "signalScore": 1.96,
+      "title": "Best way to process a YouTube video/playlist on your website?"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrivateInputRefusedError, type GeminiGateway } from '../llm/gateway.js';
@@ -78,7 +79,7 @@ vi.mock('@painradar/db', () => ({
   },
 }));
 
-import { processExtractJob } from '../jobs/extractJob.js';
+import { dedupePainRecords, processExtractJob } from '../jobs/extractJob.js';
 
 describe('processExtractJob (v2)', () => {
   const logger = pino({ level: 'silent' });
@@ -310,5 +311,89 @@ describe('processExtractJob (v2)', () => {
     expect(createdRecords[0]?.paySignal).toBe('none');
     expect(createdRecords[0]?.payDowngraded).toBe(true);
     expect(createdTraces).toHaveLength(1);
+  });
+
+  it('merges two differently worded builder_pitch records from post author into one (Rodeo case) and tracks mergedFrom', () => {
+    const id1 = new mongoose.Types.ObjectId();
+    const id2 = new mongoose.Types.ObjectId();
+    const merged = dedupePainRecords([
+      {
+        _id: id1,
+        authorKey: 'hn:rodeo_dev',
+        evidenceVoice: 'builder_pitch',
+        painStatement: 'CAD software is expensive for architects.',
+        verbatimQuote: 'people around me pay a shit ton for cad software',
+        quoteVerified: true,
+        painIntensity: 3,
+        confidence: 'medium',
+        paySignal: 'builder_claim_only',
+        mergedFrom: [],
+      },
+      {
+        _id: id2,
+        authorKey: 'hn:rodeo_dev',
+        evidenceVoice: 'builder_pitch',
+        painStatement: 'Closed file formats lock users into proprietary CAD tools.',
+        verbatimQuote: 'getting a file from one program or version into another is painful',
+        quoteVerified: true,
+        painIntensity: 4,
+        confidence: 'high',
+        paySignal: 'pays_for_category_only',
+        mergedFrom: [],
+      },
+    ]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?._id).toBe(id2);
+    expect(merged[0]?.mergedFrom).toEqual([id1]);
+  });
+
+  it('merges non-builder records from same author when quotes overlap >= 50% or painStatement Jaccard >= 0.6', () => {
+    const id1 = new mongoose.Types.ObjectId();
+    const id2 = new mongoose.Types.ObjectId();
+    const id3 = new mongoose.Types.ObjectId();
+    const merged = dedupePainRecords([
+      {
+        _id: id1,
+        authorKey: 'hn:user1',
+        evidenceVoice: 'first_hand_experience',
+        painStatement: 'Reconciling Stripe CSVs every Friday takes three hours.',
+        verbatimQuote: 'Every Friday I spend 3 hours exporting CSVs from Stripe and matching fees.',
+        quoteVerified: true,
+        painIntensity: 4,
+        confidence: 'high',
+        paySignal: 'none',
+        mergedFrom: [],
+      },
+      {
+        _id: id2,
+        authorKey: 'hn:user1',
+        evidenceVoice: 'first_hand_experience',
+        painStatement: 'Manual payout matching is tedious.',
+        verbatimQuote: 'I spend 3 hours exporting CSVs from Stripe and matching fees manually.',
+        quoteVerified: true,
+        painIntensity: 3,
+        confidence: 'low',
+        paySignal: 'none',
+        mergedFrom: [],
+      },
+      {
+        _id: id3,
+        authorKey: 'hn:user1',
+        evidenceVoice: 'first_hand_experience',
+        painStatement: 'Tax compliance across EU states is confusing.',
+        verbatimQuote: 'VAT filings in Germany require a separate accountant.',
+        quoteVerified: true,
+        painIntensity: 4,
+        confidence: 'high',
+        paySignal: 'none',
+        mergedFrom: [],
+      },
+    ]);
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0]?._id).toBe(id1);
+    expect(merged[0]?.mergedFrom).toEqual([id2]);
+    expect(merged[1]?._id).toBe(id3);
   });
 });

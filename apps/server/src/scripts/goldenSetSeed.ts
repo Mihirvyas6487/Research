@@ -68,10 +68,11 @@ export const GOLDEN_SET_CASES: GoldenCaseSeed[] = [
   },
   {
     caseId: 'test-4',
-    name: 'Test 4: Ask HN thread (>= 5 comments)',
+    name: 'Test 4 (Instance 1/3): Ask HN AI agents context (>= 5 comments)',
     description:
-      'Thread with >= 5 comments yields at least 2 separate authors; price complaint is never pays_to_solve_this.',
-    matchTitleSubstring: 'Ask HN',
+      'Public item with >= 5 comments yields >= 2 separate authors (by authorKey); Test 4 passes only if all 3 instances pass.',
+    matchExternalId: '50403153',
+    matchTitleSubstring: "Ask HN: How do you manage your AI agents' context",
     requireMinComments: 5,
     expectedPostType: [],
     expectedEvidenceVoice: [],
@@ -79,7 +80,39 @@ export const GOLDEN_SET_CASES: GoldenCaseSeed[] = [
     expectedMinRecords: 2,
     expectedMaxRecords: 25,
     expectedQuoteVerified: true,
-    notes: 'Requires >= 2 distinct authorKey values.',
+    notes: 'Instance 1 of 3 for Test 4 (requires >= 2 distinct authorKey values across all 3).',
+  },
+  {
+    caseId: 'test-4b',
+    name: 'Test 4 (Instance 2/3): Ask HN tech recruiters (>= 5 comments)',
+    description:
+      'Public item with >= 5 comments yields >= 2 separate authors (by authorKey).',
+    matchExternalId: '50609394',
+    matchTitleSubstring: 'Ask HN: How are tech recruiters assessed',
+    requireMinComments: 5,
+    expectedPostType: [],
+    expectedEvidenceVoice: [],
+    expectedPaySignal: ['none', 'pays_for_category_only', 'builder_claim_only'],
+    expectedMinRecords: 2,
+    expectedMaxRecords: 25,
+    expectedQuoteVerified: true,
+    notes: 'Instance 2 of 3 for Test 4.',
+  },
+  {
+    caseId: 'test-4c',
+    name: 'Test 4 (Instance 3/3): Ask HN AI hype cooling down (>= 5 comments)',
+    description:
+      'Public item with >= 5 comments yields >= 2 separate authors (by authorKey).',
+    matchExternalId: '50633601',
+    matchTitleSubstring: 'Ask HN: Am I the only one whose AI hype is cooling down',
+    requireMinComments: 5,
+    expectedPostType: [],
+    expectedEvidenceVoice: [],
+    expectedPaySignal: ['none', 'pays_for_category_only', 'builder_claim_only'],
+    expectedMinRecords: 2,
+    expectedMaxRecords: 25,
+    expectedQuoteVerified: true,
+    notes: 'Instance 3 of 3 for Test 4.',
   },
   {
     caseId: 'test-5',
@@ -309,10 +342,10 @@ export async function seedGoldenSet(): Promise<{ seeded: number; matched: number
   for (const c of GOLDEN_SET_CASES) {
     const existing = await GoldenTestMapping.findOne({ caseId: c.caseId }).lean();
     const matchedItem = await findMatchedItemForMapping({
-      itemId: existing?.itemId,
-      matchExternalId: existing?.matchExternalId ?? c.matchExternalId,
-      matchUrl: existing?.matchUrl ?? c.matchUrl,
-      matchTitleSubstring: existing?.matchTitleSubstring ?? c.matchTitleSubstring,
+      itemId: c.matchExternalId ? undefined : existing?.itemId,
+      matchExternalId: c.matchExternalId ?? existing?.matchExternalId,
+      matchUrl: c.matchUrl ?? existing?.matchUrl,
+      matchTitleSubstring: c.matchTitleSubstring ?? existing?.matchTitleSubstring,
       requireMinComments: c.requireMinComments,
     });
 
@@ -324,9 +357,9 @@ export async function seedGoldenSet(): Promise<{ seeded: number; matched: number
         $set: {
           name: c.name,
           description: c.description,
-          matchExternalId: existing?.matchExternalId ?? c.matchExternalId ?? null,
-          matchUrl: existing?.matchUrl ?? c.matchUrl ?? null,
-          matchTitleSubstring: existing?.matchTitleSubstring ?? c.matchTitleSubstring,
+          matchExternalId: c.matchExternalId ?? existing?.matchExternalId ?? null,
+          matchUrl: c.matchUrl ?? existing?.matchUrl ?? null,
+          matchTitleSubstring: c.matchTitleSubstring ?? existing?.matchTitleSubstring,
           expectedPostType: c.expectedPostType,
           expectedEvidenceVoice: c.expectedEvidenceVoice,
           expectedPaySignal: c.expectedPaySignal,

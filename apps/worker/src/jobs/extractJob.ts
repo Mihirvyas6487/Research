@@ -1,7 +1,9 @@
+import mongoose from 'mongoose';
 import { Cluster, ExtractionTrace, Item, LlmUsage, PainRecord, Settings } from '@painradar/db';
 import {
   ExtractionV2ArraySchema,
   RESPONSE_SCHEMA_VERSION,
+  type EvidenceVoice,
   type ExtractionV2Record,
   type PaySignalV2,
   type TopComment,
@@ -125,6 +127,17 @@ export function tokenJaccard(a: string, b: string): number {
   return union === 0 ? 0 : intersection / union;
 }
 
+export function quoteTokenOverlap(a: string, b: string): number {
+  const setA = tokenizeWords(normalizeForQuoteMatch(a));
+  const setB = tokenizeWords(normalizeForQuoteMatch(b));
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let intersection = 0;
+  for (const w of setA) {
+    if (setB.has(w)) intersection += 1;
+  }
+  return intersection / Math.min(setA.size, setB.size);
+}
+
 const CONFIDENCE_RANK: Record<string, number> = { high: 3, medium: 2, low: 1 };
 
 function scoreCandidateRecord(r: {
@@ -134,37 +147,55 @@ function scoreCandidateRecord(r: {
   paySignal: PaySignalV2 | null;
 }): number {
   return (
-    (r.quoteVerified ? 1000 : 0) +
-    r.painIntensity * 10 +
-    (CONFIDENCE_RANK[r.confidence] ?? 0) * 2 +
+    (CONFIDENCE_RANK[r.confidence] ?? 0) * 10000 +
+    r.painIntensity * 100 +
+    (r.quoteVerified ? 10 : 0) +
     (r.paySignal && r.paySignal !== 'none' ? 1 : 0)
   );
 }
 
 export function dedupePainRecords<
   T extends {
+    _id: mongoose.Types.ObjectId;
     authorKey: string;
+    evidenceVoice: EvidenceVoice | null;
     painStatement: string;
     verbatimQuote: string;
     quoteVerified: boolean;
     painIntensity: number;
     confidence: string;
     paySignal: PaySignalV2 | null;
+    mergedFrom: mongoose.Types.ObjectId[];
   },
 >(records: T[]): T[] {
   const kept: T[] = [];
   for (const candidate of records) {
-    const candidateQuoteNorm = normalizeForQuoteMatch(candidate.verbatimQuote);
     const matchIdx = kept.findIndex((existing) => {
       if (existing.authorKey !== candidate.authorKey) return false;
-      if (normalizeForQuoteMatch(existing.verbatimQuote) === candidateQuoteNorm) return true;
-      return tokenJaccard(existing.painStatement, candidate.painStatement) >= 0.8;
+      if (
+        existing.evidenceVoice === 'builder_pitch' &&
+        candidate.evidenceVoice === 'builder_pitch'
+      ) {
+        return true;
+      }
+      if (quoteTokenOverlap(existing.verbatimQuote, candidate.verbatimQuote) >= 0.5) {
+        return true;
+      }
+      return tokenJaccard(existing.painStatement, candidate.painStatement) >= 0.6;
     });
 
     if (matchIdx === -1) {
-      kept.push(candidate);
-    } else if (scoreCandidateRecord(candidate) > scoreCandidateRecord(kept[matchIdx]!)) {
-      kept[matchIdx] = candidate;
+      kept.push({ ...candidate, mergedFrom: [...candidate.mergedFrom] });
+    } else {
+      const existing = kept[matchIdx]!;
+      if (scoreCandidateRecord(candidate) > scoreCandidateRecord(existing)) {
+        kept[matchIdx] = {
+          ...candidate,
+          mergedFrom: [...existing.mergedFrom, existing._id, ...candidate.mergedFrom],
+        };
+      } else {
+        existing.mergedFrom.push(candidate._id, ...candidate.mergedFrom);
+      }
     }
   }
   return kept;
@@ -490,6 +521,7 @@ export async function processExtractJob(
       }
 
       return {
+        _id: new mongoose.Types.ObjectId(),
         itemId: item._id,
         clusterId: null,
         authorLabel,
@@ -516,6 +548,7 @@ export async function processExtractJob(
         generation: nextGeneration,
         isLatest: true,
         legacy: false,
+        mergedFrom: [] as mongoose.Types.ObjectId[],
         promptVersion: prompt.version,
         model: result.model,
       };

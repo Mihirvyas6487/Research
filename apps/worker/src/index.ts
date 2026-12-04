@@ -5,6 +5,8 @@ import mongoose from 'mongoose';
 import pino from 'pino';
 export {
   GeminiGateway,
+  QuotaPausedError,
+  PrivateInputRefusedError,
   getPacificDateKey,
   PAUSE_UNTIL_KEY,
   PAUSE_REASON_KEY,

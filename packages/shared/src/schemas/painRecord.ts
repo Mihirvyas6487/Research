@@ -99,6 +99,7 @@ export interface PainRecordDto {
   generation: number;
   isLatest: boolean;
   legacy: boolean;
+  mergedFrom?: string[];
   promptVersion: string;
   model: string;
   createdAt: string;

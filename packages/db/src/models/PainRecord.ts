@@ -35,6 +35,7 @@ export interface IPainRecord {
   generation: number;
   isLatest: boolean;
   legacy: boolean;
+  mergedFrom: mongoose.Types.ObjectId[];
   promptVersion: string;
   model: string;
   createdAt: Date;
@@ -89,6 +90,7 @@ const PainRecordSchema = new Schema<IPainRecord>(
     generation: { type: Number, required: true, default: 1, index: true },
     isLatest: { type: Boolean, required: true, default: true, index: true },
     legacy: { type: Boolean, required: true, default: false, index: true },
+    mergedFrom: { type: [Schema.Types.ObjectId], default: [] },
     promptVersion: { type: String, required: true },
     model: { type: String, required: true },
   },

@@ -105,7 +105,7 @@ export function evaluateGoldenCase(
     };
   }
 
-  if (caseId === 'test-4') {
+  if (caseId === 'test-4' || caseId === 'test-4b' || caseId === 'test-4c') {
     const distinctAuthors = new Set(records.map((r) => r.authorKey)).size;
     const noPriceFalsePositive = records.every((r) => r.paySignal !== 'pays_to_solve_this');
     const ok = distinctAuthors >= 2 && noPriceFalsePositive;
@@ -256,6 +256,18 @@ goldenSetRouter.get('/', async (_req, res, next) => {
         };
       }),
     );
+
+    // Aggregate Test 4 rule: test-4 passes only if test-4, test-4b, and test-4c all pass
+    const t4 = cases.find((c) => c.caseId === 'test-4');
+    const t4b = cases.find((c) => c.caseId === 'test-4b');
+    const t4c = cases.find((c) => c.caseId === 'test-4c');
+    if (t4 && t4b && t4c && t4.passed !== null) {
+      const allThreePass = t4.passed === true && t4b.passed === true && t4c.passed === true;
+      if (!allThreePass && t4.passed === true) {
+        t4.passed = false;
+        t4.details = `${t4.details} (Waiting/failed on sibling instances: 4b=${String(t4b.passed)}, 4c=${String(t4c.passed)})`;
+      }
+    }
 
     res.json({ cases });
   } catch (err) {
