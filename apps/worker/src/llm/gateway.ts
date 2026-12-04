@@ -66,6 +66,35 @@ export class MissingModelConfigError extends Error {
   }
 }
 
+export class GatewayHttpError extends Error {
+  readonly statusCode: number;
+  readonly errorCode: string;
+  readonly retryable: boolean;
+
+  constructor(message: string, statusCode: number, errorCode: string, retryable: boolean) {
+    super(message);
+    this.name = 'GatewayHttpError';
+    this.statusCode = statusCode;
+    this.errorCode = errorCode;
+    this.retryable = retryable;
+  }
+}
+
+const RETRYABLE_STATUS_CODES = new Set([500, 503, 504]);
+
+function parseRetryAfterMs(headerVal: string | null): number | null {
+  if (!headerVal) return null;
+  const seconds = Number(headerVal);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.round(seconds * 1000);
+  }
+  const dateMs = Date.parse(headerVal);
+  if (!Number.isNaN(dateMs)) {
+    return Math.max(0, dateMs - Date.now());
+  }
+  return null;
+}
+
 export function getPacificDateKey(now = new Date()): string {
   return DateTime.fromJSDate(now).setZone('America/Los_Angeles').toFormat('yyyy-MM-dd');
 }
@@ -127,6 +156,10 @@ export interface GeminiGatewayOptions {
   sleepFn?: (ms: number) => Promise<void>;
   maxRetries?: number;
   baseBackoffMs?: number;
+  maxTransientAttempts?: number;
+  transientBaseBackoffMs?: number;
+  transientCapMs?: number;
+  requestTimeoutMs?: number;
 }
 
 export class GeminiGateway {
@@ -140,6 +173,12 @@ export class GeminiGateway {
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly maxRetries: number;
   private readonly baseBackoffMs: number;
+  private readonly maxTransientAttempts: number;
+  private readonly transientBaseBackoffMs: number;
+  private readonly transientCapMs: number;
+  private readonly requestTimeoutMs: number;
+  private readonly lastCallAtByModel = new Map<string, number>();
+  private serialChain: Promise<void> = Promise.resolve();
 
   constructor(options: GeminiGatewayOptions) {
     this.redis = options.redis;
@@ -157,6 +196,10 @@ export class GeminiGateway {
       options.sleepFn ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.maxRetries = options.maxRetries ?? 3;
     this.baseBackoffMs = options.baseBackoffMs ?? 1000;
+    this.maxTransientAttempts = options.maxTransientAttempts ?? 5;
+    this.transientBaseBackoffMs = options.transientBaseBackoffMs ?? 2000;
+    this.transientCapMs = options.transientCapMs ?? 60_000;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 45_000;
   }
 
   async getPauseState(): Promise<{ paused: boolean; pausedUntil: string | null; reason: string | null }> {
@@ -344,91 +387,183 @@ export class GeminiGateway {
       },
     };
 
-    let lastErrorText = '';
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-      const response = await this.fetchFn(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyPayload),
-      });
-
-      if (response.ok) {
-        const data = (await response.json()) as {
-          candidates?: Array<{
-            content?: { parts?: Array<{ text?: string }> };
-          }>;
-          usageMetadata?: {
-            promptTokenCount?: number;
-            candidatesTokenCount?: number;
-            totalTokenCount?: number;
-          };
-        };
-
-        const text =
-          data.candidates?.[0]?.content?.parts
-            ?.map((p) => p.text ?? '')
-            .join('')
-            .trim() ?? '';
-
-        const inputTokens = data.usageMetadata?.promptTokenCount ?? estimatedInput;
-        const outputTokens = data.usageMetadata?.candidatesTokenCount ?? estimateTokens(text);
-        const actualTotal = data.usageMetadata?.totalTokenCount ?? inputTokens + outputTokens;
-
-        // Reconcile pre-estimated TPM with actual usageMetadata
-        const delta = actualTotal - estimatedTotal;
-        if (delta !== 0) {
-          await this.redis.incrby(tpmKey, delta);
+    const runSerialized = async (): Promise<GatewayCallResult> => {
+      const minSpacingMs =
+        limit.rpm > 0 && limit.rpm <= 60 ? Math.ceil(60_000 / limit.rpm) : 0;
+      const lastAt = this.lastCallAtByModel.get(model);
+      if (minSpacingMs > 0 && lastAt !== undefined) {
+        const elapsed = this.nowFn().getTime() - lastAt;
+        if (elapsed < minSpacingMs) {
+          await this.sleepFn(minSpacingMs - elapsed);
         }
-
-        const cacheTtl = params.cacheTtlSeconds ?? DEFAULT_CACHE_TTL_SECONDS;
-        await this.redis.set(cacheKey, JSON.stringify({ text }), 'EX', cacheTtl);
-
-        const estimatedCost = tier === 'free' ? 0 : (inputTokens * 0.1 + outputTokens * 0.4) / 1_000_000;
-
-        return {
-          text,
-          inputTokens,
-          outputTokens,
-          estimatedCost,
-          cached: false,
-          model,
-          promptVersion: params.promptVersion,
-        };
       }
+      this.lastCallAtByModel.set(model, this.nowFn().getTime());
 
-      lastErrorText = await response.text();
-      if (response.status === 429) {
-        const lower = lastErrorText.toLowerCase();
-        const isDailyQuota =
-          lower.includes('daily') ||
-          lower.includes('per_day') ||
-          lower.includes('requests_per_day') ||
-          lower.includes('quota exceeded');
+      let lastErrorText = '';
+      let lastErrorCode = 'NETWORK_ERROR';
+      let lastStatusCode = 0;
 
-        if (isDailyQuota) {
-          const midnight = getNextPacificMidnight(this.nowFn());
-          await this.pauseUntil(midnight, `Google 429 daily quota exceeded: ${lastErrorText.slice(0, 200)}`);
-          throw new QuotaPausedError(
-            `Google 429 daily quota exceeded`,
-            midnight.toISOString(),
+      for (let attempt = 0; attempt < this.maxTransientAttempts; attempt++) {
+        let response: Response;
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+          try {
+            response = await this.fetchFn(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(bodyPayload),
+              signal: controller.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch (netErr) {
+          const isAbort =
+            netErr instanceof Error &&
+            (netErr.name === 'AbortError' || netErr.message.toLowerCase().includes('timeout'));
+          lastErrorCode = isAbort ? 'TIMEOUT' : 'NETWORK_ERROR';
+          lastStatusCode = 0;
+          lastErrorText = netErr instanceof Error ? netErr.message : String(netErr);
+          if (attempt + 1 < this.maxTransientAttempts) {
+            const rawBackoff = Math.min(
+              this.transientCapMs,
+              this.transientBaseBackoffMs * 2 ** attempt,
+            );
+            const jittered = Math.round(rawBackoff * (0.5 + Math.random() * 0.5));
+            await this.sleepFn(jittered);
+            continue;
+          }
+          throw new GatewayHttpError(
+            `Gemini ${lastErrorCode} after ${this.maxTransientAttempts} attempts: ${lastErrorText}`,
+            lastStatusCode,
+            lastErrorCode,
+            true,
           );
         }
 
-        if (attempt < this.maxRetries) {
-          const backoff = this.baseBackoffMs * 2 ** attempt * (0.5 + Math.random() * 0.5);
-          await this.sleepFn(Math.round(backoff));
-          continue;
+        if (response.ok) {
+          const data = (await response.json()) as {
+            candidates?: Array<{
+              content?: { parts?: Array<{ text?: string }> };
+            }>;
+            usageMetadata?: {
+              promptTokenCount?: number;
+              candidatesTokenCount?: number;
+              totalTokenCount?: number;
+            };
+          };
+
+          const text =
+            data.candidates?.[0]?.content?.parts
+              ?.map((p) => p.text ?? '')
+              .join('')
+              .trim() ?? '';
+
+          const inputTokens = data.usageMetadata?.promptTokenCount ?? estimatedInput;
+          const outputTokens = data.usageMetadata?.candidatesTokenCount ?? estimateTokens(text);
+          const actualTotal = data.usageMetadata?.totalTokenCount ?? inputTokens + outputTokens;
+
+          const delta = actualTotal - estimatedTotal;
+          if (delta !== 0) {
+            await this.redis.incrby(tpmKey, delta);
+          }
+
+          const cacheTtl = params.cacheTtlSeconds ?? DEFAULT_CACHE_TTL_SECONDS;
+          await this.redis.set(cacheKey, JSON.stringify({ text }), 'EX', cacheTtl);
+
+          const estimatedCost =
+            tier === 'free' ? 0 : (inputTokens * 0.1 + outputTokens * 0.4) / 1_000_000;
+
+          return {
+            text,
+            inputTokens,
+            outputTokens,
+            estimatedCost,
+            cached: false,
+            model,
+            promptVersion: params.promptVersion,
+          };
         }
 
-        // Exhausted retries on Google 429 -> treat as authoritative and pause
-        const until = new Date(this.nowFn().getTime() + 60_000);
-        await this.pauseUntil(until, `Google 429 rate limit: ${lastErrorText.slice(0, 200)}`);
-        throw new QuotaPausedError('Google 429 rate limit exceeded', until.toISOString());
+        lastErrorText = await response.text();
+        lastStatusCode = response.status;
+        lastErrorCode = `HTTP_${response.status}`;
+
+        if (response.status === 429) {
+          const lower = lastErrorText.toLowerCase();
+          const isDailyQuota =
+            lower.includes('daily') ||
+            lower.includes('per_day') ||
+            lower.includes('requests_per_day') ||
+            lower.includes('quota exceeded');
+
+          if (isDailyQuota) {
+            const midnight = getNextPacificMidnight(this.nowFn());
+            await this.pauseUntil(
+              midnight,
+              `Google 429 daily quota exceeded: ${lastErrorText.slice(0, 200)}`,
+            );
+            throw new QuotaPausedError(
+              `Google 429 daily quota exceeded`,
+              midnight.toISOString(),
+            );
+          }
+
+          if (attempt < this.maxRetries) {
+            const retryAfter = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null);
+            const backoff =
+              retryAfter ?? this.baseBackoffMs * 2 ** attempt * (0.5 + Math.random() * 0.5);
+            await this.sleepFn(Math.round(backoff));
+            continue;
+          }
+
+          const until = new Date(this.nowFn().getTime() + 60_000);
+          await this.pauseUntil(until, `Google 429 rate limit: ${lastErrorText.slice(0, 200)}`);
+          throw new QuotaPausedError('Google 429 rate limit exceeded', until.toISOString());
+        }
+
+        if (RETRYABLE_STATUS_CODES.has(response.status)) {
+          if (attempt + 1 < this.maxTransientAttempts) {
+            const retryAfter = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null);
+            const exp = Math.min(
+              this.transientCapMs,
+              this.transientBaseBackoffMs * 2 ** attempt,
+            );
+            const jittered = Math.round(exp * (0.5 + Math.random() * 0.5));
+            await this.sleepFn(retryAfter !== null ? Math.min(this.transientCapMs, retryAfter) : jittered);
+            continue;
+          }
+          throw new GatewayHttpError(
+            `Gemini API error (${response.status}) after ${this.maxTransientAttempts} attempts: ${lastErrorText}`,
+            response.status,
+            lastErrorCode,
+            true,
+          );
+        }
+
+        // Non-retryable 4xx or other permanent error
+        throw new GatewayHttpError(
+          `Gemini API error (${response.status}): ${lastErrorText}`,
+          response.status,
+          lastErrorCode,
+          false,
+        );
       }
 
-      throw new Error(`Gemini API error (${response.status}): ${lastErrorText}`);
-    }
+      throw new GatewayHttpError(
+        `Gemini API failed after ${this.maxTransientAttempts} attempts: ${lastErrorText}`,
+        lastStatusCode,
+        lastErrorCode,
+        true,
+      );
+    };
 
-    throw new Error(`Gemini API failed after retries: ${lastErrorText}`);
+    const resultPromise = this.serialChain.then(runSerialized, runSerialized);
+    this.serialChain = resultPromise.then(
+      () => undefined,
+      () => undefined,
+    );
+    return resultPromise;
   }
 }

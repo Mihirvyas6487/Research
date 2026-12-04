@@ -22,6 +22,12 @@ export interface IItem extends Document {
   signalMatches: string[];
   extractionVersion?: string;
   extractionError?: string;
+  extractionStatus?: 'done_with_records' | 'done_empty' | 'failed_retryable' | 'failed_permanent' | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  attempts: number;
+  lastAttemptAt?: Date | null;
+  firstFailedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -65,6 +71,17 @@ const ItemSchema = new Schema<IItem>(
     signalMatches: { type: [String], default: [] },
     extractionVersion: { type: String, required: false },
     extractionError: { type: String, required: false },
+    extractionStatus: {
+      type: String,
+      enum: ['done_with_records', 'done_empty', 'failed_retryable', 'failed_permanent', null],
+      default: null,
+      index: true,
+    },
+    errorCode: { type: String, default: null },
+    errorMessage: { type: String, default: null },
+    attempts: { type: Number, default: 0 },
+    lastAttemptAt: { type: Date, default: null },
+    firstFailedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

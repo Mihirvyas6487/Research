@@ -104,7 +104,19 @@ export function verifyV2QuoteWithDetails(
 
 export function containsPurchaseLanguage(text: string): boolean {
   if (!text) return false;
+  if (
+    /\b(let\b.*\bsubscription\s+lapse|cancel(?:ed|led)?\b.*\bsubscription|stopped\s+paying|unsubscribed)\b/i.test(
+      text,
+    )
+  ) {
+    return false;
+  }
   return /\b(pay|paid|paying|subscribe|subscribed|subscription|buy|bought|price|pricing|budget|budgeted|license|licensed|cost|costs|costing)\b|\$/i.test(
     text,
   );
+}
+
+export function isFirstPersonStatement(text: string): boolean {
+  if (!text) return false;
+  return /\b(i|we|my|our|i'm|i've|we're|we've)\b/i.test(text);
 }

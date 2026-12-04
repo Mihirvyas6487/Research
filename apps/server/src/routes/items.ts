@@ -36,6 +36,11 @@ function toItemDto(doc: {
   contentHash: string;
   license?: string;
   status: string;
+  extractionStatus?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  attempts?: number;
+  lastAttemptAt?: Date | null;
   signalScore: number;
   signalMatches: string[];
 }) {
@@ -57,6 +62,11 @@ function toItemDto(doc: {
     contentHash: doc.contentHash,
     license: doc.license,
     status: doc.status,
+    extractionStatus: doc.extractionStatus ?? null,
+    errorCode: doc.errorCode ?? null,
+    errorMessage: doc.errorMessage ?? null,
+    attempts: doc.attempts ?? 0,
+    lastAttemptAt: doc.lastAttemptAt ? doc.lastAttemptAt.toISOString() : null,
     signalScore: doc.signalScore,
     signalMatches: doc.signalMatches,
   };
@@ -84,6 +94,12 @@ itemsRouter.get('/', async (req, res, next) => {
         ...(typeof filter._id === 'object' && filter._id !== null ? filter._id : {}),
         $in: reviewItemIds,
       };
+    }
+    if (query.failedOnly) {
+      filter.$or = [
+        { status: 'extraction_failed' },
+        { extractionStatus: { $in: ['failed_retryable', 'failed_permanent'] } },
+      ];
     }
     if (query.cursor && mongoose.isValidObjectId(query.cursor)) {
       filter._id = { $lt: new mongoose.Types.ObjectId(query.cursor) };

@@ -42,9 +42,18 @@ export const ItemsQuerySchema = CursorPaginationQuerySchema.extend({
   community: z.string().trim().optional(),
   minSignal: z.coerce.number().optional(),
   needsReview: z.coerce.boolean().optional(),
+  failedOnly: z.coerce.boolean().optional(),
   q: z.string().trim().optional(),
 });
 export type ItemsQuery = z.infer<typeof ItemsQuerySchema>;
+
+export const ExtractionStatusSchema = z.enum([
+  'done_with_records',
+  'done_empty',
+  'failed_retryable',
+  'failed_permanent',
+]);
+export type ExtractionStatus = z.infer<typeof ExtractionStatusSchema>;
 
 export interface ItemDto {
   id: string;
@@ -64,6 +73,11 @@ export interface ItemDto {
   contentHash: string;
   license?: string;
   status: ItemStatus;
+  extractionStatus?: ExtractionStatus | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  attempts?: number;
+  lastAttemptAt?: string | null;
   signalScore: number;
   signalMatches: string[];
 }

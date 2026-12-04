@@ -2,6 +2,31 @@ import { describe, expect, it } from 'vitest';
 import { evaluateGoldenCase } from '../routes/goldenSet.js';
 
 describe('evaluateGoldenCase (v2.1 rules)', () => {
+  it('evaluates Test 1 as passing for solved_by_existing_product or partially_solved naming Cloudflare', () => {
+    expect(
+      evaluateGoldenCase(
+        'test-1',
+        { expectedMinRecords: 1, expectedMaxRecords: 10, expectedQuoteVerified: true },
+        [
+          {
+            authorKey: 'hn:op',
+            postType: 'builder_announcement',
+            evidenceVoice: 'first_hand_experience',
+            painStatement: 'Runaway cloud bills.',
+            verbatimQuote: 'crazy runaway cloud bills',
+            paySignal: 'none',
+            solvedBy: 'Cloudflare',
+            solutionStatus: 'partially_solved',
+            frequencySignal: 'unclear',
+            painIntensity: 4,
+            quoteVerified: true,
+          },
+        ],
+        'extracted',
+      ).passed,
+    ).toBe(true);
+  });
+
   it('evaluates Test 2 as passing when empty or builder_pitch without pays_to_solve_this', () => {
     expect(
       evaluateGoldenCase(

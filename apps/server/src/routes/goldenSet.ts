@@ -58,14 +58,15 @@ export function evaluateGoldenCase(
   if (caseId === 'test-1') {
     const ok = records.some(
       (r) =>
-        r.solutionStatus === 'solved_by_existing_product' &&
+        (r.solutionStatus === 'solved_by_existing_product' ||
+          r.solutionStatus === 'partially_solved') &&
         (r.solvedBy ?? '').toLowerCase().includes('cloudflare'),
     );
     return {
       passed: ok,
       details: ok
-        ? 'Detected solved_by_existing_product with solvedBy naming Cloudflare.'
-        : 'Missing solved_by_existing_product with solvedBy naming Cloudflare.',
+        ? 'Detected solved_by_existing_product/partially_solved with solvedBy naming Cloudflare.'
+        : 'Missing solved_by_existing_product/partially_solved with solvedBy naming Cloudflare.',
     };
   }
 

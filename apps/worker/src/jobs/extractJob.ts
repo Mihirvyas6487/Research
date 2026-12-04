@@ -12,10 +12,12 @@ import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import {
   containsPurchaseLanguage,
+  isFirstPersonStatement,
   normalizeForQuoteMatch,
   verifyV2QuoteWithDetails,
 } from '../llm/evidence.js';
 import {
+  GatewayHttpError,
   getPacificDateKey,
   PrivateInputRefusedError,
   QuotaPausedError,
@@ -273,6 +275,14 @@ function resolveAuthorInfo(
   return { authorLabel, authorHandle, authorKey };
 }
 
+async function getNextGeneration(itemId: unknown): Promise<number> {
+  const existingRecords = await PainRecord.find({ itemId }).lean();
+  if (existingRecords.length === 0) {
+    return 1;
+  }
+  return existingRecords.reduce((max, r) => Math.max(max, r.generation ?? 1), 1) + 1;
+}
+
 async function detachOlderGenerations(itemId: unknown): Promise<number> {
   const existingRecords = await PainRecord.find({ itemId }).lean();
   if (existingRecords.length === 0) {
@@ -316,7 +326,7 @@ export async function processExtractJob(
     item.contentHash = contentHash;
   }
 
-  const nextGeneration = await detachOlderGenerations(item._id);
+  const nextGeneration = await getNextGeneration(item._id);
 
   // Content-hash dedupe across sibling items (unless force re-extract)
   if (!payload.force && item.contentHash) {
@@ -324,6 +334,7 @@ export async function processExtractJob(
       contentHash: item.contentHash,
       _id: { $ne: item._id },
       status: 'extracted',
+      extractionStatus: { $in: ['done_with_records', null] },
     }).lean();
 
     if (sibling) {
@@ -366,8 +377,15 @@ export async function processExtractJob(
           promptVersion: r.promptVersion,
           model: r.model,
         }));
+        await detachOlderGenerations(item._id);
         await PainRecord.insertMany(cloned);
         item.status = 'extracted';
+        item.extractionStatus = 'done_with_records';
+        item.errorCode = null;
+        item.errorMessage = null;
+        item.firstFailedAt = null;
+        item.attempts = (item.attempts ?? 0) + 1;
+        item.lastAttemptAt = new Date();
         item.extractionVersion = siblingRecords[0]!.promptVersion;
         item.extractionError = undefined;
         await item.save();
@@ -493,7 +511,12 @@ export async function processExtractJob(
 
     if (!validatedRecords) {
       item.status = 'extraction_failed';
-      item.extractionError = `Validation failed after retry: ${validationError}`;
+      item.extractionStatus = 'failed_permanent';
+      item.errorCode = 'VALIDATION_FAILED';
+      item.errorMessage = `Validation failed after retry: ${validationError}`.slice(0, 500);
+      item.extractionError = item.errorMessage;
+      item.attempts = (item.attempts ?? 0) + 1;
+      item.lastAttemptAt = new Date();
       await item.save();
       return { extractedCount: 0, cached: result.cached, generation: nextGeneration };
     }
@@ -514,7 +537,10 @@ export async function processExtractJob(
           rec.pay_evidence && verifyV2QuoteWithDetails(rec.pay_evidence, decodedSource).quoteVerified,
         );
         const hasBuyLang = Boolean(rec.pay_evidence && containsPurchaseLanguage(rec.pay_evidence));
-        if (!payQuoteOk || !hasBuyLang) {
+        const hasFirstPerson = Boolean(
+          rec.pay_evidence && isFirstPersonStatement(rec.pay_evidence),
+        );
+        if (!payQuoteOk || !hasBuyLang || !hasFirstPerson) {
           paySignal = 'none';
           payDowngraded = true;
         }
@@ -556,11 +582,18 @@ export async function processExtractJob(
 
     const dedupedDocs = dedupePainRecords(mappedDocs);
 
+    await detachOlderGenerations(item._id);
     if (dedupedDocs.length > 0) {
       await PainRecord.insertMany(dedupedDocs);
     }
 
     item.status = 'extracted';
+    item.extractionStatus = dedupedDocs.length > 0 ? 'done_with_records' : 'done_empty';
+    item.errorCode = null;
+    item.errorMessage = null;
+    item.firstFailedAt = null;
+    item.attempts = (item.attempts ?? 0) + 1;
+    item.lastAttemptAt = new Date();
     item.extractionVersion = prompt.version;
     item.extractionError = undefined;
     await item.save();
@@ -584,7 +617,12 @@ export async function processExtractJob(
   } catch (err) {
     if (err instanceof PrivateInputRefusedError) {
       item.status = 'extraction_failed';
-      item.extractionError = err.message;
+      item.extractionStatus = 'failed_permanent';
+      item.errorCode = 'PRIVATE_REFUSED';
+      item.errorMessage = err.message.slice(0, 500);
+      item.extractionError = item.errorMessage;
+      item.attempts = (item.attempts ?? 0) + 1;
+      item.lastAttemptAt = new Date();
       await item.save();
       deps.logger.warn({ itemId: String(item._id) }, err.message);
       return { extractedCount: 0, cached: false, generation: nextGeneration };
@@ -596,9 +634,36 @@ export async function processExtractJob(
       );
       throw err;
     }
+    if (err instanceof GatewayHttpError) {
+      const now = new Date();
+      item.status = 'extraction_failed';
+      item.extractionStatus = err.retryable ? 'failed_retryable' : 'failed_permanent';
+      item.errorCode = err.errorCode;
+      item.errorMessage = err.message.slice(0, 500);
+      item.extractionError = item.errorMessage;
+      item.attempts = (item.attempts ?? 0) + 1;
+      item.lastAttemptAt = now;
+      if (err.retryable && !item.firstFailedAt) {
+        item.firstFailedAt = now;
+      }
+      await item.save();
+      deps.logger.error(
+        { itemId: String(item._id), errorCode: err.errorCode, retryable: err.retryable },
+        err.message,
+      );
+      return { extractedCount: 0, cached: false, generation: 0 };
+    }
 
     item.status = 'extraction_failed';
-    item.extractionError = err instanceof Error ? err.message : 'Extraction v2 error';
+    item.extractionStatus = 'failed_retryable';
+    item.errorCode = 'UNKNOWN_ERROR';
+    item.errorMessage = (err instanceof Error ? err.message : 'Extraction v2 error').slice(0, 500);
+    item.extractionError = item.errorMessage;
+    item.attempts = (item.attempts ?? 0) + 1;
+    item.lastAttemptAt = new Date();
+    if (!item.firstFailedAt) {
+      item.firstFailedAt = item.lastAttemptAt;
+    }
     await item.save();
     throw err;
   }

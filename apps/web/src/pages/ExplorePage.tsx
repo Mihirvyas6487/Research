@@ -30,6 +30,7 @@ export function ExplorePage() {
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
   const [needsReview, setNeedsReview] = useState(false);
+  const [failedOnly, setFailedOnly] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showRawTrace, setShowRawTrace] = useState(false);
 
@@ -76,7 +77,7 @@ export function ExplorePage() {
   });
 
   const itemsQuery = useInfiniteQuery({
-    queryKey: ['items', q, status, source, needsReview],
+    queryKey: ['items', q, status, source, needsReview, failedOnly],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ limit: '25' });
@@ -84,6 +85,7 @@ export function ExplorePage() {
       if (status) params.set('status', status);
       if (source) params.set('source', source);
       if (needsReview) params.set('needsReview', 'true');
+      if (failedOnly) params.set('failedOnly', 'true');
       if (pageParam) params.set('cursor', pageParam);
       return apiFetch<ItemsPageResponse>(`/items?${params.toString()}`);
     },
@@ -131,6 +133,7 @@ export function ExplorePage() {
           <option value="queued_for_extraction">Queued for extraction</option>
           <option value="filtered_out">Filtered out</option>
           <option value="extracted">Extracted</option>
+          <option value="extraction_failed">Extraction failed</option>
           <option value="new">New</option>
         </select>
         <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm cursor-pointer">
@@ -141,6 +144,15 @@ export function ExplorePage() {
             className="rounded border-slate-300"
           />
           Needs review
+        </label>
+        <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={failedOnly}
+            onChange={(e) => setFailedOnly(e.target.checked)}
+            className="rounded border-slate-300"
+          />
+          Failed only
         </label>
       </div>
 
@@ -187,7 +199,14 @@ export function ExplorePage() {
                       <td className="px-3 py-3 uppercase text-xs font-medium">{item.source}</td>
                       <td className="px-3 py-3 font-medium max-w-md truncate">{item.title}</td>
                       <td className="px-3 py-3 font-mono text-xs">{item.signalScore.toFixed(2)}</td>
-                      <td className="px-3 py-3 text-xs">{item.status}</td>
+                      <td className="px-3 py-3 text-xs">
+                        <span>{item.extractionStatus || item.status}</span>
+                        {item.errorCode && (
+                          <span className="ml-1.5 rounded bg-rose-100 dark:bg-rose-950 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300">
+                            {item.errorCode}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-3 text-xs">
                         {item.score} pts · {item.commentCount} cmts
                       </td>

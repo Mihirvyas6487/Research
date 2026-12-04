@@ -73,6 +73,7 @@ export function DashboardPage() {
     { label: 'Items Collected (7d)', value: summary?.itemsLast7d ?? 0 },
     { label: 'New Pain Points (7d)', value: summary?.newPainPoints7d ?? 0 },
     { label: 'Active Clusters', value: summary?.activeClusters ?? 0 },
+    { label: 'Failed Extractions', value: summary?.failedExtractions ?? 0 },
     {
       label: 'LLM Calls / Spend Today',
       value: `${usage?.todayRequests ?? 0} / ${usage?.dailyRequestLimit ?? 20} calls ($${(summary?.llmSpendTodayUsd ?? 0).toFixed(2)})`,
@@ -92,7 +93,7 @@ export function DashboardPage() {
       </header>
 
       {/* KPI Cards */}
-      <section className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-4 grid-cols-2 lg:grid-cols-5">
         {kpis.map((kpi) => (
           <div
             key={kpi.label}

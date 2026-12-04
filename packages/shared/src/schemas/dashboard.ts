@@ -6,6 +6,7 @@ export interface DashboardSummaryDto {
   activeClusters: number;
   queuedForExtraction: number;
   filteredOut: number;
+  failedExtractions: number;
   activeTargets: number;
   llmSpendTodayUsd: number;
   llmDailyBudgetUsd: number;

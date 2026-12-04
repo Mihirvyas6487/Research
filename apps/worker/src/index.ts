@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import pino from 'pino';
 export {
   GeminiGateway,
+  GatewayHttpError,
   QuotaPausedError,
   PrivateInputRefusedError,
   getPacificDateKey,
@@ -19,6 +20,7 @@ export {
   verifyEvidenceQuote,
   normalizeForQuoteMatch,
   containsPurchaseLanguage,
+  isFirstPersonStatement,
 } from './llm/evidence.js';
 export { decodeHtmlEntities, stripHtmlToText, computeContentHash } from './utils/hash.js';
 export { loadPrompt } from './llm/promptRegistry.js';
@@ -33,6 +35,7 @@ import { processFetchJob, type FetchJobPayload } from './jobs/fetchJob.js';
 import { processFilterJob, type FilterJobPayload } from './jobs/filterJob.js';
 import { processNotifyJob, type NotifyJobPayload } from './jobs/notifyJob.js';
 import { processRetentionJob } from './jobs/retentionJob.js';
+import { processRetryFailedJob } from './jobs/retryFailedJob.js';
 import { enqueueDueTargets } from './jobs/scheduler.js';
 import { GeminiGateway } from './llm/gateway.js';
 import { getWorkerSummary } from './queues/registry.js';
@@ -101,7 +104,7 @@ export async function startWorker(options?: {
     async (job) => {
       await processExtractJob(job.data, { gateway, extractQueue, logger });
     },
-    { connection: redis, concurrency: 3 },
+    { connection: redis, concurrency: 1 },
   );
 
   const clusterWorker = new Worker(
@@ -130,7 +133,11 @@ export async function startWorker(options?: {
 
   const retentionWorker = new Worker(
     'retention',
-    async () => {
+    async (job) => {
+      if (job.name === 'retry-failed-extractions') {
+        await processRetryFailedJob({ extractQueue, logger });
+        return;
+      }
       await processRetentionJob(logger);
     },
     { connection: redis, concurrency: 1 },
@@ -146,6 +153,12 @@ export async function startWorker(options?: {
     'daily-retention',
     {},
     { repeat: { pattern: '0 3 * * *' }, jobId: 'daily-retention' },
+  );
+
+  await retentionQueue.add(
+    'retry-failed-extractions',
+    {},
+    { repeat: { pattern: '0 4 * * *' }, jobId: 'retry-failed-extractions' },
   );
 
   await digestQueue.add(

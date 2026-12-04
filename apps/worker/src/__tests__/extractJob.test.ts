@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PrivateInputRefusedError, type GeminiGateway } from '../llm/gateway.js';
+import { GatewayHttpError, PrivateInputRefusedError, type GeminiGateway } from '../llm/gateway.js';
 
 const mockItemDoc = {
   _id: '507f1f77bcf86cd799439099',
@@ -19,6 +19,12 @@ const mockItemDoc = {
   ],
   contentHash: '',
   status: 'queued_for_extraction',
+  extractionStatus: null as string | null,
+  errorCode: null as string | null,
+  errorMessage: null as string | null,
+  attempts: 0,
+  lastAttemptAt: null as Date | null,
+  firstFailedAt: null as Date | null,
   extractionVersion: undefined as string | undefined,
   extractionError: undefined as string | undefined,
   save: vi.fn(async () => undefined),
@@ -94,6 +100,12 @@ describe('processExtractJob (v2)', () => {
     siblingRecords = [];
     mockItemDoc.isPrivate = false;
     mockItemDoc.status = 'queued_for_extraction';
+    mockItemDoc.extractionStatus = null;
+    mockItemDoc.errorCode = null;
+    mockItemDoc.errorMessage = null;
+    mockItemDoc.attempts = 0;
+    mockItemDoc.lastAttemptAt = null;
+    mockItemDoc.firstFailedAt = null;
     mockItemDoc.extractionError = undefined;
     mockItemDoc.save.mockClear();
   });
@@ -395,5 +407,94 @@ describe('processExtractJob (v2)', () => {
     expect(merged[0]?._id).toBe(id1);
     expect(merged[0]?.mergedFrom).toEqual([id2]);
     expect(merged[1]?._id).toBe(id3);
+  });
+
+  it('downgrades exact OpenAI Astra commenter_4 record (subscription lapse) and non-first-person pay_evidence', async () => {
+    mockItemDoc.body =
+      'Anyone frustrated with GPT-6 Astra lately? People pay $50/mo for AI tools.';
+    mockItemDoc.topComments = [
+      {
+        text: 'It was fine to start but then I noticed quality issues and just needing more rework time than I was accustomed to with Claude. last month I let my subscription lapse and tried out OpenAI instead',
+        score: 3,
+        authorHandle: 'astra_commenter',
+      },
+    ];
+
+    const generateJson = vi.fn().mockResolvedValueOnce({
+      text: JSON.stringify([
+        {
+          author: 'commenter_1',
+          post_type: 'complaint',
+          evidence_voice: 'commenter_experience',
+          pain_statement:
+            'The commenter noticed quality issues and excessive rework time when switching to OpenAI compared to Claude.',
+          verbatim_quote:
+            'It was fine to start but then I noticed quality issues and just needing more rework time than I was accustomed to with Claude.',
+          who_has_it: null,
+          current_workaround: null,
+          tools_mentioned: ['OpenAI', 'Claude'],
+          solution_status: 'solved_by_existing_product',
+          solved_by: 'Claude',
+          pay_signal: 'pays_to_solve_this',
+          pay_evidence: 'last month I let my subscription lapse and tried out OpenAI instead',
+          frequency_signal: 'unclear',
+          pain_intensity: 4,
+          confidence: 'high',
+          reason: 'Switched after letting subscription lapse.',
+        },
+        {
+          author: 'post author',
+          post_type: 'complaint',
+          evidence_voice: 'first_hand_experience',
+          pain_statement: 'Quality swings wildly.',
+          verbatim_quote: 'Anyone frustrated with GPT-6 Astra lately?',
+          who_has_it: null,
+          current_workaround: null,
+          tools_mentioned: [],
+          solution_status: 'unsolved',
+          solved_by: null,
+          pay_signal: 'pays_to_solve_this',
+          pay_evidence: 'People pay $50/mo for AI tools.',
+          frequency_signal: 'unclear',
+          pain_intensity: 3,
+          confidence: 'medium',
+          reason: 'Third-person spend statement.',
+        },
+      ]),
+      inputTokens: 100,
+      outputTokens: 150,
+      estimatedCost: 0,
+      cached: false,
+      model: 'gemini-3.5-flash-lite',
+      promptVersion: 'v2.1',
+    });
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.extractedCount).toBe(2);
+    expect(createdRecords[0]?.paySignal).toBe('none');
+    expect(createdRecords[0]?.payDowngraded).toBe(true);
+    expect(createdRecords[1]?.paySignal).toBe('none');
+    expect(createdRecords[1]?.payDowngraded).toBe(true);
+  });
+
+  it('marks item failed_retryable on 503 without saving empty PainRecords', async () => {
+    const generateJson = vi
+      .fn()
+      .mockRejectedValueOnce(new GatewayHttpError('503 unavailable', 503, 'HTTP_503', true));
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.extractedCount).toBe(0);
+    expect(mockItemDoc.extractionStatus).toBe('failed_retryable');
+    expect(mockItemDoc.errorCode).toBe('HTTP_503');
+    expect(mockItemDoc.attempts).toBe(1);
+    expect(createdRecords).toHaveLength(0);
   });
 });

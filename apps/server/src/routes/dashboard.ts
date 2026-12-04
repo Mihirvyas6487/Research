@@ -25,6 +25,7 @@ dashboardRouter.get('/summary', async (_req, res, next) => {
       activeClusters,
       queuedForExtraction,
       filteredOut,
+      failedExtractions,
       activeTargets,
       sources,
       sourceCounts,
@@ -40,6 +41,12 @@ dashboardRouter.get('/summary', async (_req, res, next) => {
       Cluster.countDocuments(),
       Item.countDocuments({ status: 'queued_for_extraction' }),
       Item.countDocuments({ status: 'filtered_out' }),
+      Item.countDocuments({
+        $or: [
+          { status: 'extraction_failed' },
+          { extractionStatus: { $in: ['failed_retryable', 'failed_permanent'] } },
+        ],
+      }),
       WatchTarget.countDocuments({ enabled: true }),
       Source.find().sort({ name: 1 }).lean(),
       Item.aggregate<{ _id: string; count: number }>([
@@ -60,6 +67,7 @@ dashboardRouter.get('/summary', async (_req, res, next) => {
       activeClusters,
       queuedForExtraction,
       filteredOut,
+      failedExtractions,
       activeTargets,
       llmSpendTodayUsd: Number((todaySpendAgg[0]?.total ?? 0).toFixed(4)),
       llmDailyBudgetUsd: settings?.budgetCaps?.dailyUsdCap ?? 2.0,

@@ -294,4 +294,84 @@ describe('GeminiGateway & Pacific Quota Manager', () => {
       if (prevModel !== undefined) process.env.LLM_MODEL = prevModel;
     }
   });
+
+  it('retries 503 up to 5 attempts with backoff and throws retryable GatewayHttpError', async () => {
+    const redis = createFakeRedis();
+    const sleepFn = vi.fn(async () => undefined);
+    const fetchFn = vi.fn(async () => ({
+      ok: false,
+      status: 503,
+      headers: { get: () => null },
+      text: async () => 'Service Unavailable',
+    }));
+
+    const gateway = new GeminiGateway({
+      redis: redis as unknown as Redis,
+      apiKey: 'test-key',
+      defaultModel: 'gemini-test',
+      fetchFn: fetchFn as unknown as typeof fetch,
+      sleepFn,
+      maxTransientAttempts: 5,
+      transientBaseBackoffMs: 10,
+      transientCapMs: 100,
+    });
+
+    await expect(
+      gateway.generateJson({
+        systemPrompt: 'sys',
+        userPrompt: 'retry-503',
+        promptVersion: 'v2.1',
+        promptContentHash: 'h1',
+        responseSchemaVersion: 'v2.0',
+        isPrivate: false,
+        limits: { 'gemini-test': { rpm: 100, tpm: 500000, rpd: 1000 } },
+      }),
+    ).rejects.toMatchObject({
+      name: 'GatewayHttpError',
+      errorCode: 'HTTP_503',
+      retryable: true,
+    });
+
+    expect(fetchFn).toHaveBeenCalledTimes(5);
+    expect(sleepFn).toHaveBeenCalledTimes(4);
+  });
+
+  it('marks non-retryable 404 as permanent GatewayHttpError without retrying', async () => {
+    const redis = createFakeRedis();
+    const sleepFn = vi.fn(async () => undefined);
+    const fetchFn = vi.fn(async () => ({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: async () => 'Model not found',
+    }));
+
+    const gateway = new GeminiGateway({
+      redis: redis as unknown as Redis,
+      apiKey: 'test-key',
+      defaultModel: 'gemini-test',
+      fetchFn: fetchFn as unknown as typeof fetch,
+      sleepFn,
+      maxTransientAttempts: 5,
+    });
+
+    await expect(
+      gateway.generateJson({
+        systemPrompt: 'sys',
+        userPrompt: 'bad-model',
+        promptVersion: 'v2.1',
+        promptContentHash: 'h1',
+        responseSchemaVersion: 'v2.0',
+        isPrivate: false,
+        limits: { 'gemini-test': { rpm: 100, tpm: 500000, rpd: 1000 } },
+      }),
+    ).rejects.toMatchObject({
+      name: 'GatewayHttpError',
+      errorCode: 'HTTP_404',
+      retryable: false,
+    });
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(sleepFn).not.toHaveBeenCalled();
+  });
 });
