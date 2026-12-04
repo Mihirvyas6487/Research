@@ -18,7 +18,9 @@ export interface IPainRecord {
   evidenceVoice: EvidenceVoice | null;
   painStatement: string;
   verbatimQuote: string;
+  verbatimQuoteFull: string | null;
   quoteVerified: boolean;
+  quoteTrimmed: boolean;
   quoteFragmented: boolean;
   payDowngraded: boolean;
   whoHasIt: string | null;
@@ -26,6 +28,7 @@ export interface IPainRecord {
   tools: string[];
   solutionStatus: SolutionStatus | null;
   solvedBy: string | null;
+  solvedByIsAnnouncedProduct: boolean;
   paySignal: PaySignalV2 | null;
   payEvidence: string | null;
   frequencySignal: FrequencySignal | null;
@@ -61,7 +64,9 @@ const PainRecordSchema = new Schema<IPainRecord>(
     },
     painStatement: { type: String, required: true },
     verbatimQuote: { type: String, required: true },
+    verbatimQuoteFull: { type: String, default: null },
     quoteVerified: { type: Boolean, required: true, default: false, index: true },
+    quoteTrimmed: { type: Boolean, required: true, default: false },
     quoteFragmented: { type: Boolean, required: true, default: false },
     payDowngraded: { type: Boolean, required: true, default: false },
     whoHasIt: { type: String, default: null },
@@ -73,6 +78,7 @@ const PainRecordSchema = new Schema<IPainRecord>(
       default: null,
     },
     solvedBy: { type: String, default: null },
+    solvedByIsAnnouncedProduct: { type: Boolean, required: true, default: false },
     paySignal: {
       type: String,
       enum: ['pays_to_solve_this', 'pays_for_category_only', 'builder_claim_only', 'none', null],

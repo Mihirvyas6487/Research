@@ -6,6 +6,8 @@ export interface ISettings extends Document {
     signalScoreMin: number;
     maxItemAgeDays: number;
     clusterSimilarityMin: number;
+    test4MinRecall: number;
+    test4MinPrecision: number;
   };
   signalPhrases: string[];
   blocklistedCommunities: string[];
@@ -54,6 +56,8 @@ const SettingsSchema = new Schema<ISettings>(
       signalScoreMin: { type: Number, default: 3.0 },
       maxItemAgeDays: { type: Number, default: 30 },
       clusterSimilarityMin: { type: Number, default: 0.78 },
+      test4MinRecall: { type: Number, default: 0.6 },
+      test4MinPrecision: { type: Number, default: 0.7 },
     },
     signalPhrases: {
       type: [String],

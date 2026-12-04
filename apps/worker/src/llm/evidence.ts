@@ -120,3 +120,55 @@ export function isFirstPersonStatement(text: string): boolean {
   if (!text) return false;
   return /\b(i|we|my|our|i'm|i've|we're|we've)\b/i.test(text);
 }
+
+/**
+ * If a quote exceeds 40 words, trim it to the last sentence or clause boundary
+ * at or before 40 words (falling back to the exact first 40 words).
+ * Preserves an exact substring of the original quote.
+ */
+export function trimQuoteTo40Words(quote: string): {
+  trimmed: string;
+  wasTrimmed: boolean;
+  full: string;
+} {
+  const full = quote.trim();
+  if (!full || countWords(full) <= 40) {
+    return { trimmed: full, wasTrimmed: false, full };
+  }
+
+  // Find end index of the 40th whitespace-delimited token
+  const wordMatches = Array.from(full.matchAll(/\S+/g));
+  const fortieth = wordMatches[39];
+  if (!fortieth || fortieth.index === undefined) {
+    return { trimmed: full, wasTrimmed: false, full };
+  }
+
+  const endOf40 = fortieth.index + fortieth[0].length;
+  const prefix40 = full.slice(0, endOf40);
+
+  // Prefer last sentence boundary (. ! ?) with at least 6 words
+  const sentenceMatches = Array.from(prefix40.matchAll(/[.!?](?=\s|$)/g));
+  for (let i = sentenceMatches.length - 1; i >= 0; i--) {
+    const m = sentenceMatches[i]!;
+    if (m.index !== undefined) {
+      const candidate = prefix40.slice(0, m.index + 1).trim();
+      if (countWords(candidate) >= 6) {
+        return { trimmed: candidate, wasTrimmed: true, full };
+      }
+    }
+  }
+
+  // Next prefer last clause boundary (; , : or em/en-dash) with at least 8 words
+  const clauseMatches = Array.from(prefix40.matchAll(/[;,:](?=\s|$)|[\u2013\u2014]/g));
+  for (let i = clauseMatches.length - 1; i >= 0; i--) {
+    const m = clauseMatches[i]!;
+    if (m.index !== undefined) {
+      const candidate = prefix40.slice(0, m.index).trim();
+      if (countWords(candidate) >= 8) {
+        return { trimmed: candidate, wasTrimmed: true, full };
+      }
+    }
+  }
+
+  return { trimmed: prefix40.trim(), wasTrimmed: true, full };
+}

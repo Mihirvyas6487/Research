@@ -17,6 +17,8 @@ export const UpdateSettingsSchema = z.object({
       signalScoreMin: z.coerce.number().min(0).max(50).optional(),
       maxItemAgeDays: z.coerce.number().int().min(1).max(365).optional(),
       clusterSimilarityMin: z.coerce.number().min(0.1).max(1).optional(),
+      test4MinRecall: z.coerce.number().min(0).max(1).optional(),
+      test4MinPrecision: z.coerce.number().min(0).max(1).optional(),
     })
     .optional(),
   signalPhrases: z.array(z.string().trim().min(1)).optional(),
@@ -54,6 +56,8 @@ export interface SettingsDto {
     signalScoreMin: number;
     maxItemAgeDays: number;
     clusterSimilarityMin: number;
+    test4MinRecall?: number;
+    test4MinPrecision?: number;
   };
   signalPhrases: string[];
   blocklistedCommunities: string[];

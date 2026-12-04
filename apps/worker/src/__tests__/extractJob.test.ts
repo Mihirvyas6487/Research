@@ -85,7 +85,11 @@ vi.mock('@painradar/db', () => ({
   },
 }));
 
-import { dedupePainRecords, processExtractJob } from '../jobs/extractJob.js';
+import {
+  computeSolvedByIsAnnouncedProduct,
+  dedupePainRecords,
+  processExtractJob,
+} from '../jobs/extractJob.js';
 
 describe('processExtractJob (v2)', () => {
   const logger = pino({ level: 'silent' });
@@ -496,5 +500,149 @@ describe('processExtractJob (v2)', () => {
     expect(mockItemDoc.errorCode).toBe('HTTP_503');
     expect(mockItemDoc.attempts).toBe(1);
     expect(createdRecords).toHaveLength(0);
+  });
+
+  it('salvages valid records after repair retry, stores rejectedRecords on trace, and computes solvedByIsAnnouncedProduct', async () => {
+    mockItemDoc.title = 'Show HN: TurnShift – Google Calendar for Teams';
+    mockItemDoc.body = 'TurnShift fixes team scheduling. Teams hate spreadsheet scheduling.';
+    mockItemDoc.topComments = [];
+
+    const over80Words = Array.from({ length: 82 }, (_, i) => `word${i}`).join(' ');
+    const mixedArray = JSON.stringify([
+      {
+        author: 'post author',
+        post_type: 'builder_announcement',
+        evidence_voice: 'builder_pitch',
+        pain_statement: 'Team scheduling in spreadsheets is painful.',
+        verbatim_quote: 'Teams hate spreadsheet scheduling.',
+        who_has_it: 'Teams',
+        current_workaround: 'Spreadsheets',
+        tools_mentioned: ['TurnShift'],
+        solution_status: 'solved_by_existing_product',
+        solved_by: 'TurnShift',
+        pay_signal: 'builder_claim_only',
+        pay_evidence: null,
+        frequency_signal: 'weekly',
+        pain_intensity: 3,
+        confidence: 'high',
+        reason: 'Valid record.',
+      },
+      {
+        author: 'commenter_1',
+        post_type: 'complaint',
+        evidence_voice: 'commenter_experience',
+        pain_statement: 'Another pain with too-long quote.',
+        verbatim_quote: over80Words,
+        who_has_it: null,
+        current_workaround: null,
+        tools_mentioned: [],
+        solution_status: 'unsolved',
+        solved_by: null,
+        pay_signal: 'none',
+        pay_evidence: null,
+        frequency_signal: 'unclear',
+        pain_intensity: 3,
+        confidence: 'medium',
+        reason: 'Invalid 82-word quote.',
+      },
+    ]);
+
+    const generateJson = vi
+      .fn()
+      .mockResolvedValueOnce({
+        text: mixedArray,
+        inputTokens: 100,
+        outputTokens: 120,
+        estimatedCost: 0,
+        cached: false,
+        model: 'gemini-3.5-flash-lite',
+        promptVersion: 'v2.1',
+      })
+      .mockResolvedValueOnce({
+        text: mixedArray,
+        inputTokens: 120,
+        outputTokens: 120,
+        estimatedCost: 0,
+        cached: false,
+        model: 'gemini-3.5-flash-lite',
+        promptVersion: 'v2.1',
+      });
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(generateJson).toHaveBeenCalledTimes(2);
+    expect(res.extractedCount).toBe(1);
+    expect(mockItemDoc.extractionStatus).toBe('done_with_records');
+    expect(mockItemDoc.attempts).toBe(2);
+    expect(createdRecords[0]?.solvedByIsAnnouncedProduct).toBe(true);
+    expect((createdTraces[0]?.rejectedRecords as unknown[]).length).toBe(1);
+  });
+
+  it('marks item failed_retryable (not failed_permanent) when all records remain invalid after repair retry', async () => {
+    const over80Words = Array.from({ length: 82 }, (_, i) => `word${i}`).join(' ');
+    const invalidOnly = JSON.stringify([
+      {
+        author: 'post author',
+        post_type: 'complaint',
+        evidence_voice: 'first_hand_experience',
+        pain_statement: 'Quote too long.',
+        verbatim_quote: over80Words,
+        who_has_it: null,
+        current_workaround: null,
+        tools_mentioned: [],
+        solution_status: 'unsolved',
+        solved_by: null,
+        pay_signal: 'none',
+        pay_evidence: null,
+        frequency_signal: 'unclear',
+        pain_intensity: 3,
+        confidence: 'medium',
+        reason: 'Too long.',
+      },
+    ]);
+
+    const generateJson = vi
+      .fn()
+      .mockResolvedValueOnce({
+        text: invalidOnly,
+        inputTokens: 80,
+        outputTokens: 60,
+        estimatedCost: 0,
+        cached: false,
+        model: 'gemini-3.5-flash-lite',
+        promptVersion: 'v2.1',
+      })
+      .mockResolvedValueOnce({
+        text: invalidOnly,
+        inputTokens: 90,
+        outputTokens: 60,
+        estimatedCost: 0,
+        cached: false,
+        model: 'gemini-3.5-flash-lite',
+        promptVersion: 'v2.1',
+      });
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.extractedCount).toBe(0);
+    expect(mockItemDoc.extractionStatus).toBe('failed_retryable');
+    expect(mockItemDoc.errorCode).toBe('VALIDATION_FAILED');
+    expect(mockItemDoc.attempts).toBe(2);
+    expect(
+      computeSolvedByIsAnnouncedProduct('question', 'Cloudflare', 'Tell HN: Cloudflare'),
+    ).toBe(false);
+    expect(
+      computeSolvedByIsAnnouncedProduct(
+        'builder_announcement',
+        'Rodeo',
+        'Show HN: Rodeo – Browser CAD',
+      ),
+    ).toBe(true);
   });
 });

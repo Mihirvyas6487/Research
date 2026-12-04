@@ -1,5 +1,11 @@
 import mongoose, { Schema } from 'mongoose';
 
+export interface RejectedRecordInfo {
+  index: number;
+  rawRecord: unknown;
+  issues: Array<{ path: string; code: string; message: string }>;
+}
+
 export interface IExtractionTrace {
   itemId: mongoose.Types.ObjectId;
   generation: number;
@@ -7,6 +13,7 @@ export interface IExtractionTrace {
   promptVersion: string;
   rawInput: string;
   rawOutput: string;
+  rejectedRecords: RejectedRecordInfo[];
   cached: boolean;
   expiresAt: Date;
   createdAt: Date;
@@ -21,6 +28,7 @@ const ExtractionTraceSchema = new Schema<IExtractionTrace>(
     promptVersion: { type: String, required: true },
     rawInput: { type: String, required: true },
     rawOutput: { type: String, required: true },
+    rejectedRecords: { type: [Schema.Types.Mixed], default: [] },
     cached: { type: Boolean, default: false },
     expiresAt: { type: Date, required: true },
   },

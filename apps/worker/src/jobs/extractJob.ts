@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
 import { Cluster, ExtractionTrace, Item, LlmUsage, PainRecord, Settings } from '@painradar/db';
 import {
-  ExtractionV2ArraySchema,
+  ExtractionV2RecordSchema,
   RESPONSE_SCHEMA_VERSION,
   type EvidenceVoice,
   type ExtractionV2Record,
   type PaySignalV2,
+  type PostType,
   type TopComment,
 } from '@painradar/shared';
 import type { Queue } from 'bullmq';
@@ -14,6 +15,7 @@ import {
   containsPurchaseLanguage,
   isFirstPersonStatement,
   normalizeForQuoteMatch,
+  trimQuoteTo40Words,
   verifyV2QuoteWithDetails,
 } from '../llm/evidence.js';
 import {
@@ -97,6 +99,99 @@ export const EXTRACTION_V2_RESPONSE_SCHEMA: Record<string, unknown> = {
   },
 };
 
+function normalizeProductName(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function computeSolvedByIsAnnouncedProduct(
+  postType: PostType | string | null | undefined,
+  solvedBy: string | null | undefined,
+  title: string,
+): boolean {
+  if (postType !== 'builder_announcement' || !solvedBy) return false;
+  const normSolvedBy = normalizeProductName(solvedBy);
+  if (!normSolvedBy) return false;
+
+  // Strip common HN prefixes like "Show HN:" / "Launch HN:" / "Tell HN:" and check both full title and product segment
+  const strippedTitle = title.replace(/^(show|launch|tell|ask)\s+hn:\s*/i, '');
+  const productPart = strippedTitle.split(/[\u2013\u2014\-:]/)[0] ?? strippedTitle;
+
+  const normTitle = normalizeProductName(strippedTitle);
+  const normProduct = normalizeProductName(productPart);
+
+  if (normTitle.includes(normSolvedBy) || (normProduct.length >= 2 && normSolvedBy.includes(normProduct))) {
+    return true;
+  }
+  return false;
+}
+
+export interface RejectedRecordDetail {
+  index: number;
+  rawRecord: unknown;
+  issues: Array<{ path: string; code: string; message: string }>;
+}
+
+export function validateRecordsIndividually(rawText: string): {
+  isArray: boolean;
+  parseError?: string;
+  totalCount: number;
+  valid: ExtractionV2Record[];
+  rejected: RejectedRecordDetail[];
+} {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(stripJsonFences(rawText));
+  } catch (err) {
+    return {
+      isArray: false,
+      parseError: err instanceof Error ? err.message : 'Invalid JSON output',
+      totalCount: 0,
+      valid: [],
+      rejected: [],
+    };
+  }
+
+  if (!Array.isArray(parsedJson)) {
+    return {
+      isArray: false,
+      parseError: 'Expected JSON array at root',
+      totalCount: 0,
+      valid: [],
+      rejected: [],
+    };
+  }
+
+  const valid: ExtractionV2Record[] = [];
+  const rejected: RejectedRecordDetail[] = [];
+
+  parsedJson.forEach((entry, idx) => {
+    const res = ExtractionV2RecordSchema.safeParse(entry);
+    if (res.success) {
+      valid.push(res.data);
+    } else {
+      rejected.push({
+        index: idx,
+        rawRecord: entry,
+        issues: res.error.issues.map((i) => ({
+          path: i.path.join('.'),
+          code: i.code,
+          message: i.message,
+        })),
+      });
+    }
+  });
+
+  return {
+    isArray: true,
+    totalCount: parsedJson.length,
+    valid,
+    rejected,
+  };
+}
 function stripJsonFences(raw: string): string {
   return raw
     .trim()
@@ -312,7 +407,17 @@ export async function processExtractJob(
     extractQueue?: Queue;
     logger: Logger;
   },
-): Promise<{ extractedCount: number; cached: boolean; generation: number }> {
+): Promise<{
+  extractedCount: number;
+  cached: boolean;
+  generation: number;
+  stages?: {
+    modelReturnedCount: number;
+    afterValidationCount: number;
+    afterMergeCount: number;
+    afterQuoteVerificationCount: number;
+  };
+}> {
   const item = await Item.findById(payload.itemId);
   if (!item) {
     deps.logger.warn({ itemId: payload.itemId }, 'Item not found for extraction');
@@ -446,54 +551,51 @@ export async function processExtractJob(
       cached: result.cached,
     });
 
-    let validatedRecords: ExtractionV2Record[] | null = null;
-    let validationError = '';
+    let validationResult = validateRecordsIndividually(result.text);
+    let attemptsMade = 1;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const parsedJson = JSON.parse(stripJsonFences(result.text));
-        const parsed = ExtractionV2ArraySchema.safeParse(parsedJson);
-        if (parsed.success) {
-          validatedRecords = parsed.data;
-          break;
-        }
-        validationError = parsed.error.issues
-          .map((i) => `${i.path.join('.')}: ${i.message}`)
-          .join('; ');
-      } catch (parseErr) {
-        validationError = parseErr instanceof Error ? parseErr.message : 'Invalid JSON output';
-      }
+    if (!validationResult.isArray || validationResult.rejected.length > 0) {
+      const issueLines = !validationResult.isArray
+        ? validationResult.parseError || 'Output was not a JSON array'
+        : validationResult.rejected
+            .map(
+              (r) =>
+                `Record [${r.index}]: ${r.issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`,
+            )
+            .join('\n');
 
-      if (attempt === 0) {
-        const repairPrompt = `${userPrompt}\n\nPREVIOUS OUTPUT FAILED VALIDATION:\n${validationError}\n\nFix the JSON array so it strictly matches the schema (including verbatim_quote <= 40 words).`;
-        result = await deps.gateway.generateJson({
-          systemPrompt: prompt.content,
-          userPrompt: repairPrompt,
-          promptVersion: prompt.version,
-          promptContentHash: prompt.contentHash,
-          responseSchemaVersion: RESPONSE_SCHEMA_VERSION,
-          responseSchema: EXTRACTION_V2_RESPONSE_SCHEMA,
-          temperature: 0.1,
-          maxOutputTokens,
-          isPrivate: Boolean(item.isPrivate),
-          llmTier,
-          model: configuredModel,
-          limits: settings?.geminiLimits,
-          bypassCache: true,
-        });
+      const repairPrompt = `${userPrompt}\n\nPREVIOUS OUTPUT HAD INVALID RECORDS:\n${issueLines}\n\nReturn a corrected JSON array where every record strictly matches the schema (for example, shorten any verbatim_quote over 80 words to <= 40 contiguous words copied verbatim from the text).`;
 
-        await LlmUsage.create({
-          date: getPacificDateKey(),
-          model: result.model,
-          inputTokens: result.inputTokens,
-          outputTokens: result.outputTokens,
-          estimatedCost: result.estimatedCost,
-          itemId: item._id,
-          promptVersion: prompt.version,
-          stage: 'extract_v2_retry',
-          cached: result.cached,
-        });
-      }
+      result = await deps.gateway.generateJson({
+        systemPrompt: prompt.content,
+        userPrompt: repairPrompt,
+        promptVersion: prompt.version,
+        promptContentHash: prompt.contentHash,
+        responseSchemaVersion: RESPONSE_SCHEMA_VERSION,
+        responseSchema: EXTRACTION_V2_RESPONSE_SCHEMA,
+        temperature: 0.1,
+        maxOutputTokens,
+        isPrivate: Boolean(item.isPrivate),
+        llmTier,
+        model: configuredModel,
+        limits: settings?.geminiLimits,
+        bypassCache: true,
+      });
+      attemptsMade = 2;
+
+      await LlmUsage.create({
+        date: getPacificDateKey(),
+        model: result.model,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        estimatedCost: result.estimatedCost,
+        itemId: item._id,
+        promptVersion: prompt.version,
+        stage: 'extract_v2_retry',
+        cached: result.cached,
+      });
+
+      validationResult = validateRecordsIndividually(result.text);
     }
 
     if (!item.isPrivate && ExtractionTrace?.create) {
@@ -504,22 +606,38 @@ export async function processExtractJob(
         promptVersion: prompt.version,
         rawInput: userPrompt,
         rawOutput: result.text,
+        rejectedRecords: validationResult.rejected,
         cached: result.cached,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       });
     }
 
-    if (!validatedRecords) {
+    const failedValidation =
+      !validationResult.isArray ||
+      (validationResult.totalCount > 0 && validationResult.valid.length === 0);
+
+    if (failedValidation) {
+      const errSummary = !validationResult.isArray
+        ? validationResult.parseError || 'Invalid JSON array'
+        : validationResult.rejected
+            .map((r) => `[${r.index}] ${r.issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`)
+            .join(' | ');
+      const now = new Date();
       item.status = 'extraction_failed';
-      item.extractionStatus = 'failed_permanent';
+      item.extractionStatus = 'failed_retryable';
       item.errorCode = 'VALIDATION_FAILED';
-      item.errorMessage = `Validation failed after retry: ${validationError}`.slice(0, 500);
+      item.errorMessage = `Validation failed after repair retry: ${errSummary}`.slice(0, 500);
       item.extractionError = item.errorMessage;
-      item.attempts = (item.attempts ?? 0) + 1;
-      item.lastAttemptAt = new Date();
+      item.attempts = (item.attempts ?? 0) + attemptsMade;
+      item.lastAttemptAt = now;
+      if (!item.firstFailedAt) {
+        item.firstFailedAt = now;
+      }
       await item.save();
       return { extractedCount: 0, cached: result.cached, generation: nextGeneration };
     }
+
+    const validatedRecords = validationResult.valid;
 
     const mappedDocs = validatedRecords.map((rec) => {
       const { authorLabel, authorHandle, authorKey } = resolveAuthorInfo(
@@ -528,7 +646,8 @@ export async function processExtractJob(
         item.source,
         String(item._id),
       );
-      const quoteCheck = verifyV2QuoteWithDetails(rec.verbatim_quote, decodedSource);
+      const { trimmed, wasTrimmed, full } = trimQuoteTo40Words(rec.verbatim_quote);
+      const quoteCheck = verifyV2QuoteWithDetails(trimmed, decodedSource);
 
       let paySignal: PaySignalV2 = rec.pay_signal;
       let payDowngraded = false;
@@ -556,8 +675,10 @@ export async function processExtractJob(
         postType: rec.post_type,
         evidenceVoice: rec.evidence_voice,
         painStatement: rec.pain_statement,
-        verbatimQuote: rec.verbatim_quote,
+        verbatimQuote: trimmed,
+        verbatimQuoteFull: wasTrimmed ? full : null,
         quoteVerified: quoteCheck.quoteVerified,
+        quoteTrimmed: wasTrimmed,
         quoteFragmented: quoteCheck.quoteFragmented,
         payDowngraded,
         whoHasIt: rec.who_has_it,
@@ -565,6 +686,11 @@ export async function processExtractJob(
         tools: rec.tools_mentioned,
         solutionStatus: rec.solution_status,
         solvedBy: rec.solved_by,
+        solvedByIsAnnouncedProduct: computeSolvedByIsAnnouncedProduct(
+          rec.post_type,
+          rec.solved_by,
+          decodedTitle,
+        ),
         paySignal,
         payEvidence: rec.pay_evidence,
         frequencySignal: rec.frequency_signal,
@@ -592,17 +718,25 @@ export async function processExtractJob(
     item.errorCode = null;
     item.errorMessage = null;
     item.firstFailedAt = null;
-    item.attempts = (item.attempts ?? 0) + 1;
+    item.attempts = (item.attempts ?? 0) + attemptsMade;
     item.lastAttemptAt = new Date();
     item.extractionVersion = prompt.version;
     item.extractionError = undefined;
     await item.save();
 
+    const stages = {
+      modelReturnedCount: validationResult.totalCount,
+      afterValidationCount: validatedRecords.length,
+      afterMergeCount: dedupedDocs.length,
+      afterQuoteVerificationCount: dedupedDocs.filter((d) => d.quoteVerified).length,
+    };
+
     deps.logger.info(
       {
         itemId: String(item._id),
-        extractedCount: dedupedDocs.length,
-        rawCount: mappedDocs.length,
+        title: decodedTitle,
+        ...stages,
+        rejectedCount: validationResult.rejected.length,
         generation: nextGeneration,
         cached: result.cached,
       },
@@ -613,6 +747,7 @@ export async function processExtractJob(
       extractedCount: dedupedDocs.length,
       cached: result.cached,
       generation: nextGeneration,
+      stages,
     };
   } catch (err) {
     if (err instanceof PrivateInputRefusedError) {

@@ -1,9 +1,15 @@
-import { GoldenTestMapping, PainRecord } from '@painradar/db';
+import path from 'node:path';
+import { GoldenTestMapping, Item, PainRecord, Settings } from '@painradar/db';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
 import { getEnv } from '../config/env.js';
 import { getRedis } from '../config/redis.js';
 import { requireAuth } from '../middleware/auth.js';
+import {
+  computeCommentMetrics,
+  loadCommentLabelsCsv,
+  matchAuthorLabelToUnitIndex,
+} from '../scripts/compareCommentLabels.js';
 import {
   findMatchedItemForMapping,
   GOLDEN_SET_CASES,
@@ -258,11 +264,47 @@ goldenSetRouter.get('/', async (_req, res, next) => {
       }),
     );
 
-    // Aggregate Test 4 rule: test-4 passes only if test-4, test-4b, and test-4c all pass
+    // Aggregate Test 4 rule:
+    // If reports/comment-labels.csv exists with labels, require recall >= test4MinRecall and precision >= test4MinPrecision.
+    // Otherwise keep fallback: test-4 passes only if test-4, test-4b, and test-4c all pass.
     const t4 = cases.find((c) => c.caseId === 'test-4');
     const t4b = cases.find((c) => c.caseId === 'test-4b');
     const t4c = cases.find((c) => c.caseId === 'test-4c');
-    if (t4 && t4b && t4c && t4.passed !== null) {
+
+    const labelsPath = path.resolve(process.cwd(), '../../reports/comment-labels.csv');
+    const commentLabels = loadCommentLabelsCsv(labelsPath).filter(
+      (l) => l.humanPain === 'yes' || l.humanPain === 'no',
+    );
+
+    if (t4 && commentLabels.length > 0) {
+      const settings = await Settings.findOne({ singletonKey: 'global' }).lean();
+      const minRecall = settings?.thresholds?.test4MinRecall ?? 0.6;
+      const minPrecision = settings?.thresholds?.test4MinPrecision ?? 0.7;
+      const activeVersion = settings?.promptVersions?.extraction?.trim() || 'v2.1';
+
+      const threadTitles = Array.from(new Set(commentLabels.map((l) => l.thread)));
+      const labelItems = await Item.find({ title: { $in: threadTitles } })
+        .select({ _id: 1, title: 1 })
+        .lean();
+      const titleById = new Map(labelItems.map((i) => [String(i._id), i.title]));
+      const labelRecords = await PainRecord.find({
+        itemId: { $in: labelItems.map((i) => i._id) },
+        promptVersion: activeVersion,
+        isLatest: true,
+      }).lean();
+
+      const flagged = new Set<string>();
+      for (const r of labelRecords) {
+        const title = titleById.get(String(r.itemId));
+        const idx = matchAuthorLabelToUnitIndex(r.authorLabel);
+        if (title && idx !== null) flagged.add(`${title}::${idx}`);
+      }
+
+      const metrics = computeCommentMetrics(activeVersion, commentLabels, flagged);
+      const passed = metrics.recall >= minRecall && metrics.precision >= minPrecision;
+      t4.passed = passed;
+      t4.details = `Comment-labels (${activeVersion}): recall=${metrics.recall} (min ${minRecall}), precision=${metrics.precision} (min ${minPrecision}).`;
+    } else if (t4 && t4b && t4c && t4.passed !== null) {
       const allThreePass = t4.passed === true && t4b.passed === true && t4c.passed === true;
       if (!allThreePass && t4.passed === true) {
         t4.passed = false;

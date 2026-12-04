@@ -53,7 +53,7 @@ export const ExtractionV2RecordSchema = z.object({
     .string()
     .trim()
     .min(1)
-    .refine((v) => countWords(v) <= 40, 'verbatim_quote must be at most 40 words'),
+    .refine((v) => countWords(v) <= 80, 'verbatim_quote must be at most 80 words'),
   who_has_it: z.string().trim().nullable(),
   current_workaround: z.string().trim().nullable(),
   tools_mentioned: z.array(z.string().trim()).default([]),
@@ -82,7 +82,9 @@ export interface PainRecordDto {
   evidenceVoice: EvidenceVoice | null;
   painStatement: string;
   verbatimQuote: string;
+  verbatimQuoteFull?: string | null;
   quoteVerified: boolean;
+  quoteTrimmed?: boolean;
   quoteFragmented?: boolean;
   payDowngraded?: boolean;
   whoHasIt: string | null;
@@ -90,6 +92,7 @@ export interface PainRecordDto {
   tools: string[];
   solutionStatus: SolutionStatus | null;
   solvedBy: string | null;
+  solvedByIsAnnouncedProduct?: boolean;
   paySignal: PaySignalV2 | null;
   payEvidence: string | null;
   frequencySignal: FrequencySignal | null;

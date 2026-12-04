@@ -1,0 +1,150 @@
+thread,unit_index,author_label,full_text,v2_flagged,v21_flagged,human_pain,human_scope,human_notes
+Ask HN: How do you manage your AI agents' context across clients and projects?,0,post author,"Hi Guys,
+like many of you I work with AI agents every day and across several clients.
+The major time cost for me is to re-explaining context and past decisions, client rules, that we already do. To finish every tools as its own memory.
+So I’m curious how you actually handle this:
+1. When you start a new session, how do you give context to the agent (context came from chat, mail, ticket ...) ?
+2. Do you use more than one agent type (claude, codex ...) ? And if yes, how do you carry context between agents ?
+3. If you work for several clients, how do you keep their context separate ?
+4. The last time something went wrong ( an agent used a rejected approach, forgot a decision ...), what happened, and how much time did it cost to you ?
+5. Did you paid or built a tool that helped you with these problems ? Do you still use it ?
+I’m exploring whether to build something, so I’m trying to learn how other people really work.
+Thanks for your return.","yes: Re-explaining context, past decisions, and client rules to AI agents across multiple clients wastes significant time.","yes: The author spends too much time re-explaining context, past decisions, and client rules to AI agents across different clients.",,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,1,commenter_1,"I use a gitignored ADR (Architecture Decision Record) directory in all of my repos right now. I mainly use Claude code, but I am dabbling in self hosted llms with oh my pi.
+There's no additional tools needed because usually llms ""get it"" natively.
+Also I tend to use a gitignored status doc for resuming where I left off.
+I tend to leave this stuff gitignored since it's all pretty ""sloppy"" and not really for consumption with others.",no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,2,commenter_2,"Spec driven design helps, OpenSpec/Git SDD Kit/ GitShipDone helps with the previous decision problems and design context. Most of these live in the project repos so they won’t pollute each other",no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,3,commenter_3,md files ?,no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,4,commenter_4,"Matt Pocock's skills library^1 
+is the basis for my approach.
+1. https://github.com/mattpocock/skills/blob/main/README.md",no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,5,commenter_5,"Self hosted Gitea wiki. Tell it to reference previous projects if applicable, standard setup principals etc.
+Agent continuously references and updates it.",no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,6,commenter_6,Skills and good memory management are perfectly fine for cross project and client specific context. How are you currently using them in your workflow?,no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,7,commenter_7,"re: #1 I have a skill that essentially manages a daily board in json format and pulls in active or potential tasks from all my work streams (email, slack, grafana, ado, or even manual input). I have this management plane keep a journal for each day and then spin off sub-sessions to work individual items. I pretty much just run the thing on a loop, and since context is stored with the board itself there’s no issue closing down and restarting the session or clearing context occasionally.",no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,8,commenter_8,Context has to come from some project management mcp. Either good old JIRA or recent ones like agentcron.ai,no,no,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,9,commenter_9,"I let agents read their own pre-compaction history often, as well as history form other sessions. I use both Codex and Claude Code. The main friction right now is keeping an overview of the sessions. Sessions don't have a max length for me. I run them as long as I want, but I keep session scope somewhat limited, usually to one discipline (e.g. software, CAD, electrical, sales, website). But I'll switch to the GUI apps soon, because they seem to have reached parity over the terrible CLIs that I use.",yes: Maintaining an overview of long-running AI agent sessions causes friction.,yes: The commenter experiences friction when trying to keep an overview of multiple AI agent sessions.,,,
+Ask HN: How do you manage your AI agents' context across clients and projects?,10,commenter_10,"Use my Johnny.Decimal system. [0] (Disclosure: I'm Johnny.)
+Every part of my life and business has a well-defined ID. This ID has:
+- A defining entry in my index [1], which is an Obsidian vault.
+- Therefore, also a Markdown note(s).
+- A folder on disk.
+I have a CLI [2] and agent skills [3] that help your LLM understand these relationships.
+Then you just:
+ jd 21.15 // or search by title
+ claude
+ 
+and now Claude has access to:
+- All of your notes from your index. This is your shared memory: it's designed to be human-readable.
+- All of its memory and transcripts from the fact that you launch it in the same folder whenever you do this piece of work. This is its internal memory.
+- With this comes the ability to easily `--resume` past conversations and so on.
+That's … it. Carefully-named Markdown files and folders. My numbers aren't a prerequisite – there's nothing magical about them – but they sure help.
+You can do this all for free. It takes about half an hour to set up. My MCP server [4] adds some quality-of-life but is paid (and means I can buy lunch :).
+> I’m exploring whether to build something
+I really wouldn't. I get 10 emails a week from people who already are and I don't see the point. It's a solved problem.
+[0]: https://johnnydecimal.com/ 
+[1]: https://johnnydecimal.com/documentation/the-jdex 
+[2]: https://johnnydecimal.com/documentation/jd-cli 
+[3]: https://johnnydecimal.com/documentation/agent-skills 
+[4]: https://johnnydecimal.com/software/mcp-server",yes: Users need a way to link their organized notes and file structures to AI agents for shared memory.,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,0,post author,"I am in the industry for 15+ years, studied CS, and actually, never really ""liked"" programming. It was a means to an end. I have written about programming (and published books), so don't get me wrong: I like the craft and I miss the sense of accomplishment after hours and days of struggling and fixing a problem with 2 lines of code.
+What I see in my personal spending and habits: I get free tokens from my company, and I spent between 3k-5k a month at the start of the year. Models got cheaper, but also: The usefullness ran its course a little bit for me.
+I still don't write code by hand, but when doing research, finding solutions, even some decisions (using Opus 5.5 and Astra 6.2 for example) are more and more questionable. I handed large research tasks to models, but even small questions like: ""What do you think about these PR comments pointing out issues"" (I need to be vague, working for a larger company), it didn't find even basic facts I found via Google and reading the docs for 2mins.
+I usually did higher level thinking, researched with the model, and then went to the implementation phase. But lately, I am not happy with both the research results (I continuesly have to narrow it down, go back, refine... I spend a day or 2 days refining, which in the end, I can do by myself now and actually feel a sense of accomplishment). Even the implementation isn't all that great.
+Maybe my bar for acceptable work is higher now, since these tools are not ""magic"" anymore. I think I gave them more leeway in the beginning because they wowed me. But now... not so much anymore. I even dread opening up Claude Code or Codex and I'd rather read and write code myself, and just give them smaller tasks, or once I nailed it down, I let a large chunk of code write by a model (because it ""types"" faster...).
+Am I alone? I read a lot of think pieces, I have agents working on my private dedicated server to maintain my machine and set up my self-hosting services. But more and more, I'd rather.... do it myself again, be more precise, and use it as a workhorse instead of a thinking researcher.","yes: The author finds that AI models are becoming less useful for high-level research and decision-making, requiring excessive refinement that outweighs their benefit.","yes: The author finds that AI models are declining in usefulness and require excessive refinement for research and complex tasks, leading them to prefer doing tasks themselves.",,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,1,commenter_1,"No, this opinion was already a cliche a year ago (which is a really long time in the context of how quickly these things move).",no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,2,commenter_2,"It's important to separate out the models themselves from their implementation. For our internal research projects, AI has been completely hamstrung by our own poor data hygiene and technical debt.
+But for actually generating useful code I don't think I'll ever be able to go back. The fun of coding was the problem-solving - spending days banging your head against the wall because of a single typo is a frustration I feel no nostalgia for.",yes: Internal research projects are hindered by poor internal data hygiene and technical debt.,yes: Internal AI research projects are severely limited and hamstrung by poor data hygiene and technical debt.,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,3,commenter_3,"> I spent between 3k-5k a month at the start of the year.
+Really wtf are you people building? I build plenty with 20$ a month sub. It's ridicolous",no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,4,commenter_4,"I feel like there's just so much more to build that I'm not bored with it
+regarding your boredom, maybe you want to experiment with different approaches to find ways to continually improve and grow? idk",no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,5,commenter_5,[flagged],no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,6,commenter_6,"The thing people never talk about is that one man's genius AI is another man's mediocre AI
+We all have different bar
+Its why there are so many arguments about their capability because how can I know what other people are working on and what their bar for good is?
+When someone raves about a model how do I know they don't just suck at programming in the first place?",no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,7,commenter_7,"Depends on which part of ""AI"" you're looking at. In my case, I'm only really interested in local LLMs, and it's still pretty exciting, at least as an AMD user. Like in addition to llama.cpp, we now have faster, more optimised inference engines like Strata, Hipfire, HaloPFX etc - and these keep getting better and better with every release, with still so much room for improvement. Not to mention all other tools that keep getting better as well such aa harnesses and ADEs and kits like Lemonade. So all of this makes it possible to achieve more things with cheap-ish consumer hardware. So as an AMD user and a SaaS hater, I reckon these are pretty exiting times.",no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,8,commenter_8,[flagged],no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,9,commenter_9,"Its a good technology, i believe it will change the our world. But still has time to do that",no,no,,,
+Ask HN: Am I the only one whose AI hype is cooling down a lot?,10,commenter_10,I think my psychosis goes up and down constantly. Probably has also a relation to burndown or exhaustion. But also feel not everything is roses right now.,yes: The commenter experiences constant fluctuations in mental state and potential burnout regarding current technology.,yes: The commenter experiences constant anxiety and exhaustion regarding the state of AI tools.,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,0,post author,"In September of 2021, my father told me he was struggling to open PDFs.
+As part of his job, he had to view many PDFs with millions of vector paths that were generated by CAD software,
+and we could not find any PDF viewer that would render them at more than a few frames per second.
+I thought that if we simply converted those paths into triangles the GPU could just blast through them.
+Today, after more than 5 years and 3 iterations in 3 different languages,
+I would like to share with you the 3rd iteration of my PDF viewer:
+Named ""Pryzmera"", I wrote it by hand with the goal to render those CAD PDFs at interactive frame rates,
+and with the intention to make every feature as fast as I could possibly imagine it to be.
+When Pryzmera opens a document, it first starts by interpreting each page.
+As a page is interpreted, it generates small clipping & tessellation jobs that run in parallel.
+Clipping & tessellation is performed by Pryzmera's own tessellator and produces the initial geometry for the page.
+This geometry is then collected and jointly optimized to produce a final GPU representation that mostly consists of colored/textured triangles.
+The representation is completely static, which in turn makes rendering performance (FPS) almost static, even when the view changes (e.g. panning/zooming/rotating).
+Once the representation is uploaded to the GPU, rendering a page typically requires only 3-4 draw calls.
+On my machine (GTX1080/i7-5820k), Pryzmera can render my father's CAD PDFs at hundreds (and sometimes thousands) of frames per second. Compared to Adobe Acrobat:
+- Loading is about 2-10x faster (depending on how Acrobat is feeling on the day)
+- Rendering is about 1200-5700x faster (depending on Pryzmera's graphics settings)
+- Text search is about 100x faster (although it's hard to measure Acrobat's performance here)
+- And this trend continues...
+If you would like to test the performance yourself, you can press F8 to bring up the render stats, including FPS and VRAM usage breakdown;
+You can try this stress-test file I made that is rather representative of the PDFs generated by CAD software: https://pryzmera.com/stress_test.pdf 
+And if you are curious about any of the technical details, or anything else, ask away!",yes: The author's father struggled to open and view CAD-generated PDFs with millions of vector paths because existing PDF viewers rendered them at only a few frames per second.,yes: The author's father struggled to open and view CAD-generated PDFs with millions of vector paths because standard PDF viewers rendered them at only a few frames per second.,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,1,commenter_1,"What do you use for conformance and regression testing? How much of a real-world PDF test suite can it render accurately?
+For a PDF viewer, fidelity matters much more than rendering speed. Imagine using it to open CAD PDFs as you suggested, only to realize a few months later that sections of some files silently failed to render, by which point the ship has sailed.
+Relying on a renderer maintained by a single person or even a small team carries significant risks. There are too many things that can go wrong.
+For example, pdf.js (which powers Firefox) uses a test suite with 1,579 files and growing: https://github.com/mozilla/pdf.js/tree/master/test/pdfs","yes: The commenter is concerned that a PDF viewer might silently fail to render sections of complex CAD files accurately, posing high fidelity risks.","yes: The commenter is concerned that a high-speed PDF renderer might suffer from silent rendering failures, which poses a significant fidelity risk for critical documents.",,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,2,commenter_2,"$60 for a closed source PDF viewer, with 1 year of updates.
+I wish you good luck finding customers.",yes: The commenter finds a closed-source PDF viewer priced at $60 with only one year of updates to be too expensive or unappealing.,no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,3,commenter_3,Is PDF performance a problem?,no,no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,4,commenter_4,"> https://pryzmera.com/stress_test.pdf 
+the stress test renders in < 3 seconds on my m5 max in pdfcraft (which is open source). Not sure I would ever pay $60 for a closed-source app to ""speed it up,"" especially given how contrived that stress-test PDF is.
+> GTX1080/i7-5820k
+Yeah, there's your problem. Computers have gotten substantially faster in the last dozen years. I can't say I've felt that a PDF (regardless of how complex) has been slow during that time.",yes: The commenter feels that paying $60 for a closed-source app to speed up PDF rendering is unnecessary given that modern computers easily handle rendering.,no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,5,commenter_5,"I think this is great. A good example of classic hacker culture: you (or someone nearby) had a problem, and you wrote a solution. Kudos!",no,no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,6,commenter_6,The kerning (or inter-character spacing) looks a little rough compared to most viewers - is there more you could do to improve this?,yes: The kerning and inter-character spacing in the viewer look rough compared to other viewers.,no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,7,commenter_7,Does this use the MuPDF toolkit for pdf reading and processing? Is it opensource?,no,no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,8,commenter_8,I stopped caring about fast pdf viewing some time ago. Now I only care about secure parsing and rendering. Signing and signature verification with something other than Acrobat would also be great.,"yes: The commenter needs secure PDF parsing, rendering, signing, and signature verification with a tool other than Acrobat.",no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,9,commenter_9,Adobe Digital Editions to read PDF and EPUB,no,no,,,
+Show HN: Pryzmera – Fast PDF viewer fully rendering on the GPU,10,commenter_10,"It looks very impressive. I mainly use simple PDFs, but Acrobat is indeed frustratingly slow just starting up without even rendering anything. I count six seconds to just open it on my computer without even opening a file. (Versus SumatraPDF, which is well under a single second.)
+I'm glad people are still trying to make things better. It's a great irony that as computers get faster and faster, software still manages to get slower and slower.",yes: Adobe Acrobat takes a frustratingly long time just to start up without opening a file.,yes: Adobe Acrobat is frustratingly slow to start up even without rendering a file.,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,0,post author,"Hi HN, we’re Alan and Akshay from Pomerado ( https://pomerado.ai/ ). We connect your agents to any website by turning sites into deterministic, self-healing APIs in minutes, fully self-serve.
+Agents are no longer limited by their intelligence, but rather by their ability to interact with systems. Airlines, banks, e-commerce, insurance portals, government sites, and legacy portals all lack APIs or MCPs and are common parts of personal assistant or business workflows. Agents instead rely on browser automation or computer use, which can be slow, expensive, and unreliable. And even if computer use were perfect, most companies have banned it out of security and compliance concerns.
+We discovered this problem while tinkering with our own personal assistants. When OpenClaw came out, we wanted to “live our lives through our agents” and have them do everything for us. We soon found their usefulness was restricted by what tools they could connect to. For example, when trying to book flights, they fell back on computer use, which failed to checkout. These issues got magnified on repeated workflows, like searching many airlines at once.
+Pomerado started off as a project to improve these personal assistant workflows. As we started building, we realized that just-in-time tool creation could have significant applications for AI builders in legacy verticals.
+We’re ex-McKinsey and Scale AI, where we drove agent deployments in healthcare, professional services, and telecom. Each time, the biggest bottleneck was getting agents to interface well with legacy websites and apps.
+Pomerado is what we built. It’s a self-serve platform where devs can create APIs for any website (even those they don’t own), in minutes. Users (or their coding agents) provide a short natural language description, answer a few questions about their workflow, and receive a MCP in less than an hour. Future tool calls use the deterministic MCP, which usually returns results in 5-30 seconds.
+Here’s a walkthrough of our product: https://youtu.be/Bi4jci7rgHo 
+In practice:
+- Our agent opens a browser, explores the website, and performs the requested task once by writing HTTP requests or a Playwright script. This example run establishes how to navigate the website, interact with the relevant controls, and obtain the desired result. If any additional user input is needed (e.g., login, clarification) the agent will ask the user over MCP.
+- Afterwards, the agent uses the example run, along with all of the data it recorded, to create a generalizable and repeatable API. Throughout this process, a separate Guardian model reviews the coding agent’s calls against a set of guardrails. We also run a battery of tests with synthetic inputs to ensure that the API is generalized and not overfit to one input. A final publication agent ensures that the integration publishes a reasonable and generalized input/output schema
+- We also handle sites that require authentication and 2FA. For authentication, we pass off to a deterministic sign-in process to ensure the model and our recorders never read customer credentials. Users can store 2FA TOTP seeds or link their account to a Pomerado phone number for us to autofill 2FA for them as well
+- If future runs fail, a maintenance job is kicked off to repair and improve the tool. The maintenance job can fix broken steps (e.g., a renamed button), add additional functionality (e.g., searching for business class flights in addition to economy), or add new guardrails (e.g., reservation dates must be in the future). We’ve even seen people improve tools by just saying “please make this faster”
+Unlike computer use, our MCPs are deterministic at runtime, which makes them much faster and cheaper. By taking slightly longer to do a task the first time, you reap the benefits much more in the future. It’s a great fit for repeated, high-volume tasks you want your agent to do.
+We’d love to have you try it! We have both an open-source (MIT) ( https://github.com/Pomerado/pomerado ) and a free hosted version ( https://app.pomerado.ai ).
+So far, users of Pomerado include:
+- A personal trainer using agents to prepare workouts and message clients. Before Pomerado, agents couldn’t login and use the site reliably, so this was all manual
+- Car dealerships connecting their Grok Bots to legacy dealer systems, including marketplaces, CRMs, and ERPs. Dealers switched from computer use, which could take 1hr+
+- Personal assistants using Pomerado to integrate with a broad range of consumer websites
+Please ask any questions or share any feedback in the comments, thanks!",yes: AI agents are restricted by their inability to interact with websites that lack APIs using reliable methods instead of slow and expensive computer use.,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,1,commenter_1,A wall of text. Just post video with a link to that wall of text for someone who is on to read gened strings.,no,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,2,commenter_2,"Curious how this handles session isolation and rate-limiting when converting dynamic DOM heavy pages into MCPs.
+If an agent hits a heavy SPA with infinite scroll or aggressive bot protection, does Pomerado handle edge-caching or proxy-level deduplication, or is it parsing raw DOM on every tool call?","yes: Converting dynamic, DOM-heavy web pages into MCPs raises technical challenges with session isolation, rate-limiting, and heavy SPAs.",no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,3,commenter_3,"How do you handle credentials and sessions for sites behind a login, like the bank and insurance portals you mention? Is the user's password or session cookie stored on your side, or does the generated MCP run against a session the user keeps locally?
+Related: page content is untrusted input that now flows straight into an agent's context. Do the deterministic tools return only structured fields you've extracted, or can arbitrary page text (reviews, messages, product descriptions) pass through? That seems like the main prompt-injection surface for anything that can also perform actions like checkout.",yes: Handling credentials securely for sites behind logins and avoiding prompt injection from untrusted page text are major concerns.,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,4,commenter_4,"What are the main advantages compared with https://github.com/mvanhorn/cli-printing-press 
+The obvious differences I can see are:
+- generates an MCP server instead of a CLI
+- at 'minting' time, uses OpenAI API keys, instead of coding agent subscription
+- tries to solve for a particular use case, instead of all the site provides",no,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,5,commenter_5,"Hmm, I've also built a self healing system for agents to get data from various services. Do you have any sort of dashboard showing integration maintenance?",no,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,6,commenter_6,This is useful but im asking myself what would stop OpenAI and Anthropic to implement this natively tomorrow.,no,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,7,commenter_7,"What does self healing mean here? And are you guys trying to be a more general version of webMCP? Looks promising, congratulations on the launch!",no,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,8,commenter_8,"Congrats on the launch! The approach of turning unstructured sites into deterministic MCPs is really interesting, especially the self-healing maintenance jobs.
+Curious about the failure mode: what happens when a browser action fails or times out? The agent will often just blindly retry the exact same MCP tool call with the exact same arguments. Since the tool call itself returns a 200 OK, standard retry counters miss it, and you just burn tokens while the browser keeps timing out in the background.
+Are you doing any payload/state validation at the runtime layer to hard-stop those cyclic failures before the next call, or does the Guardian model handle that?",yes: Agents get stuck in silent failure loops when browser actions time out or fail on tool calls that return a 200 OK.,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,9,commenter_9,"> We’re ex-McKinsey
+I see this often, qualifying ex-big consulting firm. What does it imply? Could it be more specific?",no,no,,,
+Launch HN: Pomerado (YC F26) – Turn any website into an MCP for agents,10,commenter_10,Too bad MCP server calls dont click ads,no,no,,,

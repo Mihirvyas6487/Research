@@ -23,6 +23,7 @@ interface RecordSnapshot {
   quoteFragmented: boolean;
   solutionStatus: string | null;
   solvedBy: string | null;
+  solvedByIsAnnouncedProduct: boolean;
   paySignal: string | null;
   payEvidence: string | null;
   payDowngraded: boolean;
@@ -230,10 +231,16 @@ async function runComparison(): Promise<void> {
     for (const itemId of targetItemIds) {
       const startMs = Date.now();
       try {
-        await processExtractJob(
+        const res = await processExtractJob(
           { itemId, force: true, modelOverride: model, promptVersionOverride: 'v2.1' },
           { gateway, logger },
         );
+        if (res.stages) {
+          console.log(
+            `[STAGES] ${itemId} (${itemMetaMap.get(itemId)?.title?.slice(0, 45) ?? ''}):`,
+            res.stages,
+          );
+        }
       } catch (err) {
         if (err instanceof QuotaPausedError) {
           console.warn(`Model ${model} paused at item ${itemId}: ${err.message}`);
@@ -293,6 +300,7 @@ async function runComparison(): Promise<void> {
           quoteFragmented: Boolean(r.quoteFragmented),
           solutionStatus: r.solutionStatus,
           solvedBy: r.solvedBy ?? null,
+          solvedByIsAnnouncedProduct: Boolean(r.solvedByIsAnnouncedProduct),
           paySignal: r.paySignal,
           payEvidence: r.payEvidence ?? null,
           payDowngraded: Boolean(r.payDowngraded),
@@ -422,6 +430,7 @@ async function runComparison(): Promise<void> {
     'quote_fragmented',
     'solution_status',
     'solved_by',
+    'solved_by_is_announced_product',
     'pay_signal',
     'pay_evidence',
     'pay_downgraded',
@@ -470,6 +479,7 @@ async function runComparison(): Promise<void> {
             '',
             '',
             '',
+            '',
             hLabel,
             hNotes,
           ]
@@ -498,6 +508,7 @@ async function runComparison(): Promise<void> {
               r.quoteFragmented,
               r.solutionStatus ?? '',
               r.solvedBy ?? '',
+              r.solvedByIsAnnouncedProduct,
               r.paySignal ?? '',
               r.payEvidence ?? '',
               r.payDowngraded,

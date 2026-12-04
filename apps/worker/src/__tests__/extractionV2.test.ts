@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ExtractionV2ArraySchema } from '@painradar/shared';
 import {
   containsPurchaseLanguage,
+  trimQuoteTo40Words,
   verifyV2Quote,
   verifyV2QuoteWithDetails,
 } from '../llm/evidence.js';
@@ -30,15 +31,15 @@ describe('Extraction v2 text cleaning, quote verification & schema', () => {
     expect(decodeHtmlEntities('a&#x2F;b&#39;c')).toBe("a/b'c");
   });
 
-  it('enforces 40-word maximum on verbatim_quote in ExtractionV2ArraySchema', () => {
-    const longQuote = Array.from({ length: 41 }, (_, i) => `word${i}`).join(' ');
+  it('enforces 80-word maximum on verbatim_quote and trims >40-word Scolast & recruiters quotes to <=40 words verbatim', () => {
+    const over80Words = Array.from({ length: 81 }, (_, i) => `word${i}`).join(' ');
     const parsed = ExtractionV2ArraySchema.safeParse([
       {
         author: 'post author',
         post_type: 'complaint',
         evidence_voice: 'first_hand_experience',
         pain_statement: 'Too many manual steps in billing.',
-        verbatim_quote: longQuote,
+        verbatim_quote: over80Words,
         who_has_it: 'Billing teams',
         current_workaround: null,
         tools_mentioned: [],
@@ -53,6 +54,36 @@ describe('Extraction v2 text cleaning, quote verification & schema', () => {
       },
     ]);
     expect(parsed.success).toBe(false);
+
+    // Exact 43-word Scolast quote
+    const scolastQuote =
+      'I was using Claude to learn physics and I was getting a bit frustrated with the interface (I kept interrupting the conversation to get a quick explainer on something, and there was no good interface for Claude to ask me questions) so I built Scolast!';
+    const scolastTrim = trimQuoteTo40Words(scolastQuote);
+    expect(scolastTrim.wasTrimmed).toBe(true);
+    expect(scolastTrim.trimmed.split(/\s+/).length).toBeLessThanOrEqual(40);
+    expect(scolastQuote).toContain(scolastTrim.trimmed);
+    expect(
+      verifyV2Quote(scolastTrim.trimmed, {
+        title: 'Show HN: Scolast',
+        body: scolastQuote,
+        topComments: [],
+      }),
+    ).toBe(true);
+
+    // Exact 41-word tech recruiters quote
+    const recruitersQuote =
+      "It's incredibly frustrating to send tens to hundreds of CVs for applications you would be an excellent fit for and seeing the roles go to less qualified candidates, or candidates who just end up leaving after a few months or a year.";
+    const recruitersTrim = trimQuoteTo40Words(recruitersQuote);
+    expect(recruitersTrim.wasTrimmed).toBe(true);
+    expect(recruitersTrim.trimmed.split(/\s+/).length).toBeLessThanOrEqual(40);
+    expect(recruitersQuote).toContain(recruitersTrim.trimmed);
+    expect(
+      verifyV2Quote(recruitersTrim.trimmed, {
+        title: 'Ask HN: Tech recruiters',
+        body: recruitersQuote,
+        topComments: [],
+      }),
+    ).toBe(true);
   });
 
   it('loads versioned extraction.v2.md and extraction.v2.1.md prompts with contentHash', () => {

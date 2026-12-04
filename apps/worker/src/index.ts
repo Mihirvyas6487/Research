@@ -19,6 +19,7 @@ export {
   verifyV2QuoteWithDetails,
   verifyEvidenceQuote,
   normalizeForQuoteMatch,
+  trimQuoteTo40Words,
   containsPurchaseLanguage,
   isFirstPersonStatement,
 } from './llm/evidence.js';

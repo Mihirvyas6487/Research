@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateGoldenCase } from '../routes/goldenSet.js';
+import { computeCommentMetrics } from '../scripts/compareCommentLabels.js';
 
 describe('evaluateGoldenCase (v2.1 rules)', () => {
   it('evaluates Test 1 as passing for solved_by_existing_product or partially_solved naming Cloudflare', () => {
@@ -133,5 +134,22 @@ describe('evaluateGoldenCase (v2.1 rules)', () => {
         'extracted',
       ).passed,
     ).toBe(false);
+  });
+
+  it('computes comment-label precision, recall, and product_feedback share', () => {
+    const metrics = computeCommentMetrics(
+      'v2.1',
+      [
+        { thread: 'T1', unitIndex: 0, humanPain: 'yes', humanScope: 'market_problem', humanNotes: '' },
+        { thread: 'T1', unitIndex: 1, humanPain: 'yes', humanScope: 'market_problem', humanNotes: '' },
+        { thread: 'T1', unitIndex: 2, humanPain: 'no', humanScope: 'product_feedback', humanNotes: '' },
+      ],
+      new Set(['T1::0', 'T1::2']),
+    );
+    expect(metrics.recall).toBe(0.5);
+    expect(metrics.precision).toBe(0.5);
+    expect(metrics.productFeedbackShare).toBe(0.5);
+    expect(metrics.missed).toEqual([{ thread: 'T1', unitIndex: 1 }]);
+    expect(metrics.extra).toEqual([{ thread: 'T1', unitIndex: 2, scope: 'product_feedback' }]);
   });
 });
