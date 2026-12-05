@@ -1,6 +1,13 @@
-import { AuditLog, Item, Source } from '@painradar/db';
+import { AuditLog, Item, Source, WatchTarget } from '@painradar/db';
 import { SourceNameSchema, UpdateSourceSchema } from '@painradar/shared';
+import {
+  StackExchangeConnector,
+  ensureDefaultStackExchangeTargets,
+} from '@painradar/worker';
+import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
+import { getEnv } from '../config/env.js';
+import { getRedis } from '../config/redis.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError } from '../utils/errors.js';
@@ -8,28 +15,170 @@ import { AppError } from '../utils/errors.js';
 export const sourcesRouter: ExpressRouter = Router();
 sourcesRouter.use(requireAuth);
 
+function computeIdleReason(
+  src: { enabled: boolean; lastStatus: string; lastError?: string | null },
+  enabledTargetCount: number,
+): string | null {
+  if (!src.enabled) return 'Connector disabled';
+  if (enabledTargetCount === 0) return 'No enabled watch targets configured';
+  if (src.lastStatus === 'error') return src.lastError || 'Last run failed';
+  if (src.lastStatus === 'idle') return 'Waiting for next scheduled or manual run';
+  return null;
+}
+
 sourcesRouter.get('/', async (_req, res, next) => {
   try {
+    const seTargets = await WatchTarget.find({ sourceName: 'stackexchange' })
+      .sort({ createdAt: -1 })
+      .lean();
+    if (seTargets.length === 0) {
+      await ensureDefaultStackExchangeTargets().catch(() => undefined);
+    }
+
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [sources, counts] = await Promise.all([
+    const [sources, counts, enabledTargets] = await Promise.all([
       Source.find().sort({ name: 1 }).lean(),
       Item.aggregate<{ _id: string; count: number }>([
         { $match: { createdAt: { $gte: since7d } } },
         { $group: { _id: '$source', count: { $sum: 1 } } },
       ]),
+      WatchTarget.find({ enabled: true }).sort({ createdAt: -1 }).lean(),
     ]);
     const countMap = new Map(counts.map((c) => [c._id, c.count]));
+    const targetCountMap = new Map<string, number>();
+    for (const t of enabledTargets) {
+      targetCountMap.set(t.sourceName, (targetCountMap.get(t.sourceName) ?? 0) + 1);
+    }
+
     res.json({
       sources: sources.map((s) => ({
         name: s.name,
         enabled: s.enabled,
         lastRunAt: s.lastRunAt ? s.lastRunAt.toISOString() : null,
+        lastSuccessAt: s.lastSuccessAt ? s.lastSuccessAt.toISOString() : null,
+        lastFetchedCount: s.lastFetchedCount ?? null,
         lastStatus: s.lastStatus,
         lastError: s.lastError ?? null,
+        idleReason: computeIdleReason(s, targetCountMap.get(s.name) ?? 0),
         quota: s.quota ?? null,
         itemsLast7d: countMap.get(s.name) ?? 0,
       })),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+sourcesRouter.post('/:name/run', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const name = SourceNameSchema.parse(req.params.name);
+    const src = await Source.findOne({ name }).lean();
+    if (!src) {
+      throw new AppError(404, 'SOURCE_NOT_FOUND', `Source '${name}' not found`);
+    }
+
+    const targets = await WatchTarget.find({ sourceName: name, enabled: true }).lean();
+    if (targets.length === 0) {
+      throw new AppError(
+        400,
+        'NO_ENABLED_TARGETS',
+        `No enabled watch targets configured for '${name}'`,
+      );
+    }
+
+    const connection = getRedis(getEnv().REDIS_URL);
+    const fetchQueue = new Queue('fetch', { connection });
+    const jobIds: string[] = [];
+    for (const t of targets) {
+      const targetId = String(t._id);
+      const job = await fetchQueue.add(
+        'fetch-target',
+        { targetId },
+        { jobId: `manual-src-${targetId}-${Date.now()}` },
+      );
+      if (job.id) jobIds.push(job.id);
+    }
+    await fetchQueue.close();
+
+    await AuditLog.create({
+      event: 'source.run_now',
+      userId: req.user?.id,
+      metadata: { source: name, queuedTargets: targets.length },
+    });
+
+    res.status(202).json({ queued: targets.length, jobIds, status: 'queued' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+sourcesRouter.post('/stackexchange/backfill', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const src = await Source.findOne({ name: 'stackexchange' }).lean();
+    if (!src) {
+      throw new AppError(404, 'SOURCE_NOT_FOUND', 'Stack Exchange source not found');
+    }
+    if (src.config?.backfill30dDone && !req.body?.force) {
+      res.json({ alreadyDone: true, fetched: 0, newCount: 0 });
+      return;
+    }
+
+    const enabledTargets = await WatchTarget.find({
+      sourceName: 'stackexchange',
+      enabled: true,
+    }).lean();
+    const sites = enabledTargets.map((t) => t.value);
+    if (sites.length === 0) {
+      throw new AppError(400, 'NO_ENABLED_TARGETS', 'No enabled Stack Exchange sites');
+    }
+
+    const connector = new StackExchangeConnector();
+    const items = await connector.fetchBackfill(sites, { days: 30, maxItems: 300 });
+
+    const connection = getRedis(getEnv().REDIS_URL);
+    const filterQueue = new Queue('filter', { connection });
+    let newCount = 0;
+
+    for (const item of items) {
+      const existing = await Item.findOne({
+        source: item.source,
+        externalId: item.externalId,
+      }).lean();
+      if (!existing) {
+        const created = await Item.create({ ...item, status: 'new' });
+        newCount += 1;
+        await filterQueue.add(
+          'filter-item',
+          { itemId: String(created._id) },
+          { jobId: `filter-${String(created._id)}` },
+        );
+      }
+    }
+    await filterQueue.close();
+
+    const now = new Date();
+    await Source.updateOne(
+      { name: 'stackexchange' },
+      {
+        $set: {
+          lastRunAt: now,
+          lastSuccessAt: now,
+          lastFetchedCount: items.length,
+          lastStatus: 'ok',
+          'config.backfill30dDone': true,
+          'config.backfill30dAt': now.toISOString(),
+        },
+        $unset: { lastError: 1 },
+      },
+    );
+
+    await AuditLog.create({
+      event: 'source.stackexchange_backfill',
+      userId: req.user?.id,
+      metadata: { sites, fetched: items.length, newCount },
+    });
+
+    res.status(200).json({ fetched: items.length, newCount, sites });
   } catch (err) {
     next(err);
   }
@@ -59,6 +208,8 @@ sourcesRouter.patch('/:name', validateBody(UpdateSourceSchema), async (req: Auth
         name: updated.name,
         enabled: updated.enabled,
         lastRunAt: updated.lastRunAt ? updated.lastRunAt.toISOString() : null,
+        lastSuccessAt: updated.lastSuccessAt ? updated.lastSuccessAt.toISOString() : null,
+        lastFetchedCount: updated.lastFetchedCount ?? null,
         lastStatus: updated.lastStatus,
         lastError: updated.lastError ?? null,
         quota: updated.quota ?? null,
@@ -77,16 +228,22 @@ sourcesRouter.get('/:name/health', async (req, res, next) => {
       throw new AppError(404, 'SOURCE_NOT_FOUND', `Source '${name}' not found`);
     }
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const itemsLast7d = await Item.countDocuments({
-      source: name,
-      createdAt: { $gte: since7d },
-    });
+    const [itemsLast7d, enabledTargetCount] = await Promise.all([
+      Item.countDocuments({
+        source: name,
+        createdAt: { $gte: since7d },
+      }),
+      WatchTarget.countDocuments({ sourceName: name, enabled: true }),
+    ]);
     res.json({
       name: src.name,
       enabled: src.enabled,
       lastRunAt: src.lastRunAt ? src.lastRunAt.toISOString() : null,
+      lastSuccessAt: src.lastSuccessAt ? src.lastSuccessAt.toISOString() : null,
+      lastFetchedCount: src.lastFetchedCount ?? null,
       lastStatus: src.lastStatus,
       lastError: src.lastError ?? null,
+      idleReason: computeIdleReason(src, enabledTargetCount),
       quota: src.quota ?? null,
       itemsLast7d,
     });

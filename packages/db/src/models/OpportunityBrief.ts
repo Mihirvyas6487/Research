@@ -5,6 +5,7 @@ import type {
   BriefConceptEntry,
   BriefStatus,
   EvidencePlan,
+  FieldEvidenceNoteDto,
   HoldType,
   StageStatus,
 } from '@painradar/shared';
@@ -47,6 +48,7 @@ export interface IOpportunityBrief {
   traceExpiresAt?: Date | null;
   reviewerNote?: string | null;
   killReason?: string | null;
+  fieldEvidenceNotes?: FieldEvidenceNoteDto[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -134,6 +136,7 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
     traceExpiresAt: { type: Date, default: null },
     reviewerNote: { type: String, default: null },
     killReason: { type: String, default: null },
+    fieldEvidenceNotes: { type: [Schema.Types.Mixed], default: [] },
   },
   {
     collection: 'opportunity_briefs',
@@ -142,6 +145,11 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
 );
 
 OpportunityBriefSchema.index({ clusterId: 1, isDryRun: 1 }, { unique: true });
+OpportunityBriefSchema.index({
+  'analysis.cluster_label': 'text',
+  'analysis.problem_as_job_to_be_done': 'text',
+  verdictReason: 'text',
+});
 
 export const OpportunityBrief = mongoose.model<IOpportunityBrief>(
   'OpportunityBrief',

@@ -9,6 +9,9 @@ import {
 } from '@painradar/shared';
 import { Bell, Send, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import { ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
+import { useAuth } from '../store/auth';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -39,6 +42,8 @@ function FilterAuditResultBox({ result }: { result: FilterAuditResultDto }) {
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const { logoutAll } = useAuth();
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
@@ -290,6 +295,10 @@ export function SettingsPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
       void queryClient.invalidateQueries({ queryKey: ['llm-usage'] });
+      toast.success('Settings saved');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to save settings');
     },
   });
 
@@ -306,6 +315,14 @@ export function SettingsPage() {
           budget caps.
         </p>
       </header>
+
+      {settingsQuery.isLoading && <LoadingSkeleton label="Loading settings..." />}
+      {settingsQuery.isError && (
+        <ErrorBanner
+          message={(settingsQuery.error as Error).message || 'Failed to load settings'}
+          onRetry={() => void settingsQuery.refetch()}
+        />
+      )}
 
       {/* LLM Usage Summary */}
       <section className="grid gap-4 sm:grid-cols-3">
@@ -966,9 +983,18 @@ export function SettingsPage() {
               setTotpSetup(null);
               setTotpMsg('2FA disabled.');
             }}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
+            className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
           >
             Disable 2FA
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void logoutAll().then(() => toast.info('Signed out of all sessions'));
+            }}
+            className="min-h-[40px] rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 px-3 py-1.5 text-xs font-medium"
+          >
+            Sign out of all sessions
           </button>
         </div>
         {totpSetup && (

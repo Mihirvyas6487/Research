@@ -5,8 +5,14 @@ import { apiFetch, getCsrfTokenFromCookie, setAccessToken, setOnAuthExpired } fr
 interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
-  login: (email: string, password: string, totpCode?: string) => Promise<void>;
+  login: (
+    email: string,
+    password: string,
+    totpCode?: string,
+    rememberMe?: boolean,
+  ) => Promise<void>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -49,14 +55,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string, totpCode?: string) => {
-    const res = await apiFetch<LoginResponse>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password, ...(totpCode ? { totpCode } : {}) }),
-    });
-    setAccessToken(res.accessToken);
-    setUser(res.user);
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string, totpCode?: string, rememberMe = false) => {
+      const res = await apiFetch<LoginResponse>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email,
+          password,
+          rememberMe,
+          ...(totpCode ? { totpCode } : {}),
+        }),
+      });
+      setAccessToken(res.accessToken);
+      setUser(res.user);
+    },
+    [],
+  );
 
   const logout = useCallback(async () => {
     try {
@@ -67,8 +81,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const logoutAll = useCallback(async () => {
+    try {
+      await apiFetch<{ ok: boolean }>('/auth/logout-all', { method: 'POST' });
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+    }
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, login, logout, logoutAll }}>
       {children}
     </AuthContext.Provider>
   );

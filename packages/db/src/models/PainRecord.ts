@@ -112,5 +112,6 @@ const PainRecordSchema = new Schema<IPainRecord>(
 
 PainRecordSchema.index({ itemId: 1, generation: -1 });
 PainRecordSchema.index({ isLatest: 1, quoteVerified: 1, legacy: 1, clusterId: 1 });
+PainRecordSchema.index({ painStatement: 'text', verbatimQuote: 'text', whoHasIt: 'text' });
 
 export const PainRecord = mongoose.model<IPainRecord>('PainRecord', PainRecordSchema);

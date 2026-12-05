@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 import type {
   ClusterDto,
   ClusterPreviewDto,
@@ -55,7 +58,18 @@ const PREVIEW_THRESHOLDS = [0.15, 0.2, 0.25, 0.3, 0.35];
 
 export function ClustersPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const [clusterSearch, setClusterSearch] = useState(() => searchParams.get('q') ?? '');
+  const [debouncedClusterSearch, setDebouncedClusterSearch] = useState(
+    () => searchParams.get('q') ?? '',
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedClusterSearch(clusterSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [clusterSearch]);
   const [renameTitle, setRenameTitle] = useState('');
   const [promotedMsg, setPromotedMsg] = useState<string | null>(null);
   const [mergeSourceId, setMergeSourceId] = useState('');
@@ -71,8 +85,13 @@ export function ClustersPage() {
   });
 
   const clustersQuery = useQuery({
-    queryKey: ['clusters'],
-    queryFn: () => apiFetch<{ clusters: ClusterDto[] }>('/clusters'),
+    queryKey: ['clusters', debouncedClusterSearch],
+    queryFn: () => {
+      const qs = debouncedClusterSearch
+        ? `?q=${encodeURIComponent(debouncedClusterSearch)}`
+        : '';
+      return apiFetch<{ clusters: ClusterDto[] }>(`/clusters${qs}`);
+    },
   });
 
   const previewQuery = useQuery({
@@ -111,7 +130,11 @@ export function ClustersPage() {
 
   const runClustering = useMutation({
     mutationFn: () => apiFetch('/clusters/run', { method: 'POST' }),
-    onSuccess: invalidateClusterQueries,
+    onSuccess: () => {
+      invalidateClusterQueries();
+      toast.success('Clustering completed');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Clustering failed'),
   });
 
   const saveThreshold = useMutation({
@@ -122,7 +145,9 @@ export function ClustersPage() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['settings'] });
+      toast.success('Similarity threshold saved');
     },
+    onError: (err: Error) => toast.error(err.message || 'Failed to save threshold'),
   });
 
   const renameCluster = useMutation({
@@ -462,6 +487,21 @@ export function ClustersPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Cluster List */}
         <section className="lg:col-span-5 space-y-3">
+          <input
+            type="search"
+            aria-label="Search clusters"
+            placeholder="Filter clusters by title or summary..."
+            value={clusterSearch}
+            onChange={(e) => setClusterSearch(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+          />
+          {clustersQuery.isLoading && <LoadingSkeleton label="Loading clusters..." />}
+          {clustersQuery.isError && (
+            <ErrorBanner
+              message={(clustersQuery.error as Error).message || 'Failed to load clusters'}
+              onRetry={() => void clustersQuery.refetch()}
+            />
+          )}
           {clusters.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-sm text-slate-500">
               No clusters yet. Extract pain points first, then run clustering.

@@ -2,6 +2,63 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --pr-bg-canvas: #f8fafc;
+  --pr-bg-surface: #ffffff;
+  --pr-bg-muted: #f1f5f9;
+  --pr-border: #e2e8f0;
+  --pr-text-primary: #0f172a;
+  --pr-text-secondary: #334155;
+  --pr-text-muted: #475569;
+  --pr-accent: #4f46e5;
+  --pr-tooltip-bg: #ffffff;
+  --pr-tooltip-border: #cbd5e1;
+  --pr-tooltip-text: #0f172a;
+  --pr-axis-tick: #334155;
+  --pr-grid-stroke: #e2e8f0;
+}
+
+.dark {
+  --pr-bg-canvas: #020617;
+  --pr-bg-surface: #0f172a;
+  --pr-bg-muted: #1e293b;
+  --pr-border: #1e293b;
+  --pr-text-primary: #f8fafc;
+  --pr-text-secondary: #e2e8f0;
+  --pr-text-muted: #94a3b8;
+  --pr-accent: #818cf8;
+  --pr-tooltip-bg: #0f172a;
+  --pr-tooltip-border: #334155;
+  --pr-tooltip-text: #f8fafc;
+  --pr-axis-tick: #cbd5e1;
+  --pr-grid-stroke: #1e293b;
+}
+
+@layer base {
+  body {
+    background-color: var(--pr-bg-canvas);
+    color: var(--pr-text-primary);
+  }
+
+  button,
+  [role='button'],
+  a[href],
+  input,
+  select,
+  textarea {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-slate-900;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-slate-500 dark:text-slate-400;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

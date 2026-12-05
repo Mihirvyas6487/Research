@@ -8,7 +8,11 @@ import {
   Settings,
   SpeculativeConceptRun,
 } from '@painradar/db';
-import { truncateAtWordBoundary } from '@painradar/shared';
+import {
+  BriefReviewSchema,
+  CreateFieldEvidenceNoteSchema,
+  truncateAtWordBoundary,
+} from '@painradar/shared';
 import { buildClusterDossier, loadPrompt } from '@painradar/worker';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
@@ -16,6 +20,7 @@ import mongoose from 'mongoose';
 import { getEnv } from '../config/env.js';
 import { getRedis } from '../config/redis.js';
 import { requireAuth } from '../middleware/auth.js';
+import { validateBody } from '../middleware/validate.js';
 import { AppError } from '../utils/errors.js';
 
 export const brainRouter: ExpressRouter = Router();
@@ -280,6 +285,9 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
         evidencePlan: brief.evidencePlan ?? null,
         evidencePlanWarnings: brief.evidencePlanWarnings ?? [],
         evidencePlanError: brief.evidencePlanError ?? null,
+        fieldEvidenceNotes: brief.fieldEvidenceNotes ?? [],
+        reviewerNote: brief.reviewerNote ?? null,
+        killReason: brief.killReason ?? null,
         phase3CallCount: brief.phase3CallCount ?? 0,
         errorCode: brief.errorCode ?? null,
         errorMessage: brief.errorMessage ?? null,
@@ -375,17 +383,138 @@ brainRouter.post('/concepts/dry-run', async (req, res, next) => {
   }
 });
 
-brainRouter.get('/kill-log', async (_req, res, next) => {
+brainRouter.patch(
+  '/briefs/:id',
+  validateBody(BriefReviewSchema),
+  async (req, res, next) => {
+    try {
+      if (!mongoose.isValidObjectId(req.params.id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid brief ID');
+      }
+
+      const brief = await OpportunityBrief.findById(req.params.id);
+      if (!brief) {
+        throw new AppError(404, 'BRIEF_NOT_FOUND', 'Opportunity brief not found');
+      }
+      if (brief.isDryRun) {
+        throw new AppError(400, 'DRY_RUN_READONLY', 'Dry-run briefs cannot be reviewed or killed');
+      }
+
+      const { status, reviewerNote, tags } = req.body as {
+        status: 'shortlisted' | 'interviewing' | 'rejected' | 'killed';
+        reviewerNote?: string;
+        tags?: string[];
+      };
+
+      if ((status === 'rejected' || status === 'killed') && !reviewerNote?.trim()) {
+        throw new AppError(
+          400,
+          'REVIEWER_NOTE_REQUIRED',
+          `A reviewerNote is required when marking a brief as ${status}`,
+        );
+      }
+
+      brief.status = status;
+      if (reviewerNote !== undefined) {
+        brief.reviewerNote = reviewerNote.trim() || null;
+      }
+
+      if (status === 'killed') {
+        const reason = reviewerNote!.trim();
+        brief.killReason = reason;
+        const cluster = await Cluster.findById(brief.clusterId).select({ title: 1 }).lean();
+        await KillLog.create({
+          briefId: brief._id,
+          clusterId: brief.clusterId,
+          conceptOneLiner:
+            brief.analysis?.problem_as_job_to_be_done ||
+            brief.analysis?.cluster_label ||
+            cluster?.title ||
+            'Killed brief',
+          reason,
+          tags: tags ?? [],
+          origin: 'human_kill',
+          superseded: false,
+        });
+      }
+
+      await brief.save();
+      res.json({
+        brief: {
+          id: String(brief._id),
+          status: brief.status,
+          reviewerNote: brief.reviewerNote ?? null,
+          killReason: brief.killReason ?? null,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+brainRouter.post(
+  '/briefs/:id/evidence-notes',
+  validateBody(CreateFieldEvidenceNoteSchema),
+  async (req, res, next) => {
+    try {
+      if (!mongoose.isValidObjectId(req.params.id)) {
+        throw new AppError(400, 'INVALID_ID', 'Invalid brief ID');
+      }
+      const brief = await OpportunityBrief.findById(req.params.id);
+      if (!brief) {
+        throw new AppError(404, 'BRIEF_NOT_FOUND', 'Opportunity brief not found');
+      }
+
+      const body = req.body as {
+        date: string;
+        type: 'reddit' | 'upwork' | 'survey' | 'interview' | 'other';
+        summary: string;
+        responsesCount?: number;
+        paidCount?: number;
+      };
+
+      const note = {
+        id: new mongoose.Types.ObjectId().toString(),
+        date: body.date,
+        type: body.type,
+        summary: body.summary,
+        responsesCount: body.responsesCount ?? null,
+        paidCount: body.paidCount ?? null,
+        createdAt: new Date().toISOString(),
+      };
+
+      brief.fieldEvidenceNotes = [...(brief.fieldEvidenceNotes ?? []), note];
+      brief.markModified('fieldEvidenceNotes');
+      await brief.save();
+
+      res.status(201).json({ note, fieldEvidenceNotes: brief.fieldEvidenceNotes });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+brainRouter.get('/kill-log', async (req, res, next) => {
   try {
-    const entries = await KillLog.find().sort({ createdAt: -1 }).limit(100).lean();
+    const filter: Record<string, unknown> = {};
+    if (req.query.origin === 'human_kill' || req.query.origin === 'auto_drop') {
+      filter.origin = req.query.origin;
+    }
+
+    const entries = await KillLog.find(filter).sort({ createdAt: -1 }).limit(200).lean();
     res.json({
       killLog: entries.map((e) => ({
         id: String(e._id),
         briefId: String(e.briefId),
+        briefUrl: `/brain/${String(e.briefId)}`,
         clusterId: String(e.clusterId),
         conceptOneLiner: e.conceptOneLiner,
         reason: e.reason,
         tags: e.tags,
+        origin: e.origin ?? 'human_kill',
+        superseded: Boolean(e.superseded),
+        supersededAt: e.supersededAt ? e.supersededAt.toISOString() : null,
         createdAt: e.createdAt.toISOString(),
       })),
     });

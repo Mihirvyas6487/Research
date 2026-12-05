@@ -88,6 +88,7 @@ vi.mock('@painradar/db', () => ({
   },
 }));
 
+import { KillLog } from '@painradar/db';
 import {
   checkConceptsOverlap,
   detectSolutionWordWarnings,
@@ -462,7 +463,11 @@ describe('Phase 3: Concepts, Critic, Validation Plan, Evidence Plan & Speculativ
     expect(concepts[0]?.validationStatus).toBe('done');
     expect(concepts[1]?.validationStatus).toBe('skipped');
     expect(concepts[2]?.validationStatus).toBe('skipped');
-    // Critic drop NEVER writes kill_log
+    // Critic drop NEVER writes kill_log; KillLog.find only queries human_kill
+    expect(KillLog.find).toHaveBeenCalledWith({
+      origin: 'human_kill',
+      superseded: { $ne: true },
+    });
     expect(createdKillLogs).toHaveLength(0);
     expect(mockBriefDoc!.status).toBe('new');
   });

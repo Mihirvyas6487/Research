@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { FileSpreadsheet, FileText, Upload } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import { Button } from '../components/Button';
+import { ErrorBanner } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 
 interface ImportResult {
   totalParsed: number;
@@ -10,6 +13,7 @@ interface ImportResult {
 }
 
 export function ManualImportPage() {
+  const toast = useToast();
   const [tab, setTab] = useState<'paste' | 'csv' | 'sheets'>('paste');
 
   // Paste state
@@ -33,6 +37,12 @@ export function ManualImportPage() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    onSuccess: (data) => {
+      toast.success(`Imported ${data.createdCount} new item(s)`);
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Import failed');
+    },
   });
 
   const connectSheetMutation = useMutation({
@@ -53,6 +63,10 @@ export function ManualImportPage() {
     onSuccess: () => {
       setSheetUrl('');
       setSheetResult('Google Sheet connected and sync queued! Check Explore or Sources & Targets.');
+      toast.success('Google Sheet connected and sync queued');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to connect Google Sheet');
     },
   });
 
@@ -75,41 +89,41 @@ export function ManualImportPage() {
         </p>
       </header>
 
-      <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
         <button
           type="button"
           onClick={() => setTab('paste')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
+          className={`inline-flex items-center gap-1.5 min-h-[40px] rounded-lg px-3 py-1.5 text-sm font-medium ${
             tab === 'paste'
               ? 'bg-indigo-600 text-white'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <FileText className="w-4 h-4" />
+          <FileText className="w-4 h-4" aria-hidden="true" />
           Paste Text / URL
         </button>
         <button
           type="button"
           onClick={() => setTab('csv')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
+          className={`inline-flex items-center gap-1.5 min-h-[40px] rounded-lg px-3 py-1.5 text-sm font-medium ${
             tab === 'csv'
               ? 'bg-indigo-600 text-white'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Upload className="w-4 h-4" />
+          <Upload className="w-4 h-4" aria-hidden="true" />
           CSV Upload
         </button>
         <button
           type="button"
           onClick={() => setTab('sheets')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${
+          className={`inline-flex items-center gap-1.5 min-h-[40px] rounded-lg px-3 py-1.5 text-sm font-medium ${
             tab === 'sheets'
               ? 'bg-indigo-600 text-white'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <FileSpreadsheet className="w-4 h-4" />
+          <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
           Connect Google Sheet
         </button>
       </div>
@@ -272,24 +286,22 @@ export function ManualImportPage() {
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
           </div>
-          <button
-            type="submit"
-            disabled={connectSheetMutation.isPending}
-            className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-medium"
-          >
+          <Button type="submit" loading={connectSheetMutation.isPending}>
             {connectSheetMutation.isPending ? 'Connecting...' : 'Connect & Sync Sheet'}
-          </button>
+          </Button>
           {sheetResult && (
-            <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 p-3 text-xs text-emerald-800 dark:text-emerald-300">
+            <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 p-3 text-xs text-emerald-800 dark:text-emerald-200">
               {sheetResult}
             </div>
           )}
           {connectSheetMutation.isError && (
-            <div className="rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-800 p-3 text-xs text-red-700 dark:text-red-300">
-              {(connectSheetMutation.error as Error).message}
-            </div>
+            <ErrorBanner message={(connectSheetMutation.error as Error).message} />
           )}
         </form>
+      )}
+
+      {importMutation.isError && (
+        <ErrorBanner message={(importMutation.error as Error).message || 'Import failed'} />
       )}
 
       {importMutation.isSuccess && (

@@ -7,6 +7,7 @@ import { ClustersPage } from './pages/ClustersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { GoldenSetPage } from './pages/GoldenSetPage';
+import { KillLogPage } from './pages/KillLogPage';
 import { LoginPage } from './pages/LoginPage';
 import { ManualImportPage } from './pages/ManualImportPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -49,6 +50,7 @@ export function App() {
             <Route path="clusters" element={<ClustersPage />} />
             <Route path="brain" element={<BrainPage />} />
             <Route path="brain/:id" element={<BriefDetailPage />} />
+            <Route path="kill-log" element={<KillLogPage />} />
             <Route path="problem-log" element={<ProblemLogPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="sources" element={<SourcesPage />} />

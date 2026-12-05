@@ -1,10 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import {
-  en,
-  type DashboardSummaryDto,
-  type LlmUsageSummaryDto,
-  type TimeseriesPointDto,
-} from '@painradar/shared';
+import { useState } from 'react';
+import type { DashboardSummaryDto, LlmUsageSummaryDto, SourceYieldRowDto, TimeseriesPointDto } from '@painradar/shared';
+import { en } from '@painradar/shared';
 import {
   Bar,
   BarChart,
@@ -19,6 +16,7 @@ import {
 } from 'recharts';
 import { ExternalLink } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import { ErrorBanner, LoadingSkeleton, UpdatedAgo } from '../components/QueryFeedback';
 
 interface FeedItemDto {
   id: string;
@@ -34,6 +32,8 @@ interface FeedItemDto {
 }
 
 export function DashboardPage() {
+  const [yieldWindow, setYieldWindow] = useState<'7d' | '30d'>('7d');
+
   const summaryQuery = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: () => apiFetch<DashboardSummaryDto>('/dashboard/summary'),
@@ -67,6 +67,31 @@ export function DashboardPage() {
     refetchInterval: 60_000,
   });
 
+  const yieldQuery = useQuery({
+    queryKey: ['dashboard-yield'],
+    queryFn: () =>
+      apiFetch<{ yield7d: SourceYieldRowDto[]; yield30d: SourceYieldRowDto[] }>('/dashboard/yield'),
+    refetchInterval: 60_000,
+  });
+
+  const yieldRows =
+    yieldWindow === '7d' ? (yieldQuery.data?.yield7d ?? []) : (yieldQuery.data?.yield30d ?? []);
+
+  const topClusterChartData = (topClustersQuery.data?.clusters ?? []).map((c) => ({
+    ...c,
+    shortLabel: c.title.length > 18 ? `${c.title.slice(0, 16)}…` : c.title,
+  }));
+
+  const tooltipContentStyle = {
+    backgroundColor: 'var(--pr-tooltip-bg)',
+    borderColor: 'var(--pr-tooltip-border)',
+    color: 'var(--pr-tooltip-text)',
+    borderRadius: '0.5rem',
+    fontSize: '12px',
+  };
+  const tooltipLabelStyle = { color: 'var(--pr-tooltip-text)', fontWeight: 600 };
+  const tooltipItemStyle = { color: 'var(--pr-tooltip-text)' };
+
   const summary = summaryQuery.data;
   const usage = llmUsageQuery.data;
   const kpis = [
@@ -86,11 +111,33 @@ export function DashboardPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
           {en.nav.dashboard}
         </h1>
-        <span className="text-xs text-slate-500 dark:text-slate-400">
-          {en.app.lastUpdated}:{' '}
-          {summary?.lastUpdated ? new Date(summary.lastUpdated).toLocaleTimeString() : '—'}
-        </span>
+        <UpdatedAgo
+          dataUpdatedAt={summaryQuery.dataUpdatedAt}
+          isFetching={
+            summaryQuery.isFetching ||
+            timeseriesQuery.isFetching ||
+            feedQuery.isFetching ||
+            topClustersQuery.isFetching ||
+            yieldQuery.isFetching
+          }
+          onRefresh={() => {
+            void summaryQuery.refetch();
+            void timeseriesQuery.refetch();
+            void feedQuery.refetch();
+            void topClustersQuery.refetch();
+            void llmUsageQuery.refetch();
+            void yieldQuery.refetch();
+          }}
+        />
       </header>
+
+      {summaryQuery.isLoading && <LoadingSkeleton label="Loading dashboard metrics..." />}
+      {summaryQuery.isError && (
+        <ErrorBanner
+          message={(summaryQuery.error as Error).message || 'Failed to load dashboard summary'}
+          onRetry={() => void summaryQuery.refetch()}
+        />
+      )}
 
       {/* KPI Cards */}
       <section className="grid gap-4 grid-cols-2 lg:grid-cols-5">
@@ -118,12 +165,24 @@ export function DashboardPage() {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={timeseriesQuery.data?.series ?? []}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
-                <Tooltip />
-                <Legend />
-                <Line type="monotone" dataKey="hn" name="Hacker News" stroke="#4f46e5" strokeWidth={2} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--pr-grid-stroke)" />
+                <XAxis
+                  dataKey="date"
+                  tick={{ fill: 'var(--pr-axis-tick)', fontSize: 12 }}
+                  stroke="var(--pr-axis-tick)"
+                />
+                <YAxis
+                  tick={{ fill: 'var(--pr-axis-tick)', fontSize: 12 }}
+                  stroke="var(--pr-axis-tick)"
+                  allowDecimals={false}
+                />
+                <Tooltip
+                  contentStyle={tooltipContentStyle}
+                  labelStyle={tooltipLabelStyle}
+                  itemStyle={tooltipItemStyle}
+                />
+                <Legend wrapperStyle={{ color: 'var(--pr-text-secondary)', fontSize: '12px' }} />
+                <Line type="monotone" dataKey="hn" name="Hacker News" stroke="#6366f1" strokeWidth={2} />
                 <Line
                   type="monotone"
                   dataKey="stackexchange"
@@ -150,12 +209,30 @@ export function DashboardPage() {
           </h2>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={topClustersQuery.data?.clusters ?? []}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                <XAxis dataKey="title" tick={{ fontSize: 10 }} />
-                <YAxis tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Bar dataKey="score" name="Cluster Score" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+              <BarChart data={topClusterChartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--pr-grid-stroke)" />
+                <XAxis
+                  dataKey="shortLabel"
+                  tick={{ fill: 'var(--pr-axis-tick)', fontSize: 11 }}
+                  stroke="var(--pr-axis-tick)"
+                  interval={0}
+                  angle={-20}
+                  textAnchor="end"
+                  height={56}
+                />
+                <YAxis
+                  tick={{ fill: 'var(--pr-axis-tick)', fontSize: 12 }}
+                  stroke="var(--pr-axis-tick)"
+                />
+                <Tooltip
+                  contentStyle={tooltipContentStyle}
+                  labelStyle={tooltipLabelStyle}
+                  itemStyle={tooltipItemStyle}
+                  labelFormatter={(_label, payload) =>
+                    String(payload?.[0]?.payload?.title ?? _label ?? '')
+                  }
+                />
+                <Bar dataKey="score" name="Cluster Score" fill="#6366f1" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -238,6 +315,77 @@ export function DashboardPage() {
               {c.lastError && <div className="text-red-500 truncate">{c.lastError}</div>}
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Per-Source Yield Table */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Per-Source Yield (Stack Exchange sites reported separately)
+          </h2>
+          <div className="flex gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setYieldWindow('7d')}
+              className={`min-h-[40px] rounded-lg px-3 py-1.5 font-medium transition ${
+                yieldWindow === '7d'
+                  ? 'bg-indigo-600 text-white'
+                  : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              7 days
+            </button>
+            <button
+              type="button"
+              onClick={() => setYieldWindow('30d')}
+              className={`min-h-[40px] rounded-lg px-3 py-1.5 font-medium transition ${
+                yieldWindow === '30d'
+                  ? 'bg-indigo-600 text-white'
+                  : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              30 days
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 uppercase">
+              <tr>
+                <th className="py-2 pr-3">Source / Site</th>
+                <th className="py-2 pr-3">Collected</th>
+                <th className="py-2 pr-3">Passed Filter</th>
+                <th className="py-2 pr-3">Extracted</th>
+                <th className="py-2 pr-3">Pain Records</th>
+                <th className="py-2 pr-3">Non-Builder</th>
+                <th className="py-2">Pay Signal != none</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {yieldRows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-4 text-center text-slate-500">
+                    {yieldQuery.isLoading ? 'Loading yield metrics...' : 'No items in this window.'}
+                  </td>
+                </tr>
+              ) : (
+                yieldRows.map((row) => (
+                  <tr key={row.sourceKey}>
+                    <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-100">
+                      {row.sourceKey}
+                    </td>
+                    <td className="py-2 pr-3 font-mono">{row.itemsCollected}</td>
+                    <td className="py-2 pr-3 font-mono">{row.passedFilter}</td>
+                    <td className="py-2 pr-3 font-mono">{row.extracted}</td>
+                    <td className="py-2 pr-3 font-mono">{row.painRecords}</td>
+                    <td className="py-2 pr-3 font-mono">{row.nonBuilderShare}%</td>
+                    <td className="py-2 font-mono">{row.paySignalShare}%</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>

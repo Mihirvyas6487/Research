@@ -330,6 +330,9 @@ export interface OpportunityBriefDto {
   evidencePlan?: EvidencePlan | null;
   evidencePlanWarnings?: string[];
   evidencePlanError?: string | null;
+  fieldEvidenceNotes?: FieldEvidenceNoteDto[];
+  reviewerNote?: string | null;
+  killReason?: string | null;
   phase3CallCount?: number;
   errorCode: string | null;
   errorMessage: string | null;
@@ -365,14 +368,64 @@ export interface SpeculativeConceptRunDto {
   createdAt: string;
 }
 
+export const FieldEvidenceTypeSchema = z.enum([
+  'reddit',
+  'upwork',
+  'survey',
+  'interview',
+  'other',
+]);
+export type FieldEvidenceType = z.infer<typeof FieldEvidenceTypeSchema>;
+
+export const CreateFieldEvidenceNoteSchema = z.object({
+  date: z.string().trim().min(1),
+  type: FieldEvidenceTypeSchema,
+  summary: z.string().trim().min(1).max(2000),
+  responsesCount: z.coerce.number().int().min(0).optional(),
+  paidCount: z.coerce.number().int().min(0).optional(),
+});
+
+export interface FieldEvidenceNoteDto {
+  id: string;
+  date: string;
+  type: FieldEvidenceType;
+  summary: string;
+  responsesCount?: number | null;
+  paidCount?: number | null;
+  createdAt: string;
+}
+
+export const BriefReviewSchema = z.object({
+  status: z.enum(['shortlisted', 'interviewing', 'rejected', 'killed']),
+  reviewerNote: z.string().trim().optional(),
+  tags: z.array(z.string().trim().min(1)).optional(),
+});
+
+export const KillLogOriginSchema = z.enum(['human_kill', 'auto_drop']);
+export type KillLogOrigin = z.infer<typeof KillLogOriginSchema>;
+
 export interface KillLogDto {
   id: string;
   briefId: string;
+  briefUrl: string;
   clusterId: string;
   conceptOneLiner: string;
   reason: string;
   tags: string[];
+  origin: KillLogOrigin;
+  superseded: boolean;
+  supersededAt?: string | null;
   createdAt: string;
+}
+
+export interface SourceYieldRowDto {
+  sourceKey: string;
+  itemsCollected: number;
+  passedFilter: number;
+  extracted: number;
+  painRecords: number;
+  nonBuilderShare: number;
+  paySignalShare: number;
 }
 
 export interface FilterAuditResultDto {

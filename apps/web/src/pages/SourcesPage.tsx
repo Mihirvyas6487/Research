@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SourceDto, WatchTargetDto, WatchTargetType } from '@painradar/shared';
 import { Play, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import { ErrorBanner, LoadingSkeleton, UpdatedAgo } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 
 interface JobRunDto {
   id: string;
@@ -18,6 +20,7 @@ interface JobRunDto {
 
 export function SourcesPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [sourceName, setSourceName] = useState<'hn' | 'stackexchange' | 'googlesheets'>('hn');
   const [type, setType] = useState<WatchTargetType>('keyword');
   const [value, setValue] = useState('');
@@ -46,7 +49,11 @@ export function SourcesPage() {
         method: 'PATCH',
         body: JSON.stringify({ enabled }),
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['sources'] }),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['sources'] });
+      toast.success(`${vars.name} ${vars.enabled ? 'enabled' : 'disabled'}`);
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to toggle source'),
   });
 
   const createTarget = useMutation({
@@ -64,7 +71,9 @@ export function SourcesPage() {
     onSuccess: () => {
       setValue('');
       void queryClient.invalidateQueries({ queryKey: ['targets'] });
+      toast.success('Watch target added');
     },
+    onError: (err: Error) => toast.error(err.message || 'Failed to create watch target'),
   });
 
   const bulkCreate = useMutation({
@@ -78,10 +87,12 @@ export function SourcesPage() {
           frequencyMinutes,
         }),
       }),
-    onSuccess: () => {
+    onSuccess: (data) => {
       setBulkLines('');
       void queryClient.invalidateQueries({ queryKey: ['targets'] });
+      toast.success(`Added ${data.createdCount} watch target(s)`);
     },
+    onError: (err: Error) => toast.error(err.message || 'Bulk import failed'),
   });
 
   const toggleTarget = useMutation({
@@ -100,7 +111,22 @@ export function SourcesPage() {
 
   const runTarget = useMutation({
     mutationFn: (id: string) => apiFetch(`/targets/${id}/run`, { method: 'POST' }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['jobs'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['sources'] });
+      toast.success('Target sync queued');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to queue target'),
+  });
+
+  const runSource = useMutation({
+    mutationFn: (name: string) => apiFetch(`/sources/${name}/run`, { method: 'POST' }),
+    onSuccess: (_data, name) => {
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['sources'] });
+      toast.success(`${name} sync queued`);
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to run connector'),
   });
 
   const latestJobByTarget = new Map<string, JobRunDto>();
@@ -112,14 +138,36 @@ export function SourcesPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-          Sources & Watch Targets
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Configure read-only connectors, watch queries, and trigger manual fetches.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Sources & Watch Targets
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Configure read-only connectors, watch queries, and trigger manual fetches.
+          </p>
+        </div>
+        <UpdatedAgo
+          dataUpdatedAt={sourcesQuery.dataUpdatedAt}
+          isFetching={sourcesQuery.isFetching || jobsQuery.isFetching}
+          onRefresh={() => {
+            void sourcesQuery.refetch();
+            void targetsQuery.refetch();
+            void jobsQuery.refetch();
+          }}
+        />
       </header>
+
+      {sourcesQuery.isLoading && <LoadingSkeleton label="Loading connectors..." />}
+      {sourcesQuery.isError && (
+        <ErrorBanner
+          message={(sourcesQuery.error as Error).message || 'Failed to load sources'}
+          onRetry={() => void sourcesQuery.refetch()}
+        />
+      )}
+      {runSource.isError && (
+        <ErrorBanner message={(runSource.error as Error).message || 'Failed to run connector'} />
+      )}
 
       {/* Connectors */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -146,14 +194,42 @@ export function SourcesPage() {
             </div>
             <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
               <div>Status: {src.lastStatus}</div>
+              {src.idleReason && (
+                <div className="text-amber-700 dark:text-amber-300">
+                  Reason: {src.idleReason}
+                </div>
+              )}
               <div>Items (7d): {src.itemsLast7d ?? 0}</div>
+              <div>
+                Items last run:{' '}
+                {src.lastFetchedCount !== null && src.lastFetchedCount !== undefined
+                  ? src.lastFetchedCount
+                  : '—'}
+              </div>
               {src.quota?.remaining !== undefined && (
                 <div>Quota remaining: {src.quota.remaining}</div>
               )}
               <div>
                 Last run: {src.lastRunAt ? new Date(src.lastRunAt).toLocaleString() : 'Never'}
               </div>
+              <div>
+                Last success:{' '}
+                {src.lastSuccessAt ? new Date(src.lastSuccessAt).toLocaleString() : 'Never'}
+              </div>
               {src.lastError && <div className="text-red-600 dark:text-red-400">{src.lastError}</div>}
+            </div>
+            <div className="pt-1">
+              <button
+                type="button"
+                disabled={runSource.isPending || !src.enabled}
+                onClick={() => runSource.mutate(src.name)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                <Play className="w-3.5 h-3.5" />
+                {runSource.isPending && runSource.variables === src.name
+                  ? 'Queuing...'
+                  : 'Run now'}
+              </button>
             </div>
           </div>
         ))}

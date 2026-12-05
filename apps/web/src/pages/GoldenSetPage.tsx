@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PainRecordDto } from '@painradar/shared';
 import { CheckCircle2, Play, XCircle, AlertTriangle } from 'lucide-react';
 import { apiFetch } from '../api/client';
+import { Button } from '../components/Button';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 
 interface GoldenSetCaseItem {
   caseId: string;
@@ -25,6 +28,7 @@ interface GoldenSetCaseItem {
 
 export function GoldenSetPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const goldenQuery = useQuery({
     queryKey: ['golden-set'],
@@ -37,9 +41,11 @@ export function GoldenSetPage() {
         method: 'POST',
         body: JSON.stringify(caseId ? { caseId } : {}),
       }),
-    onSuccess: () => {
+    onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['golden-set'] });
+      toast.success(`Queued ${data.queued} extraction job(s)`);
     },
+    onError: (err: Error) => toast.error(err.message || 'Failed to queue golden-set run'),
   });
 
   const importSamplesMutation = useMutation({
@@ -47,9 +53,11 @@ export function GoldenSetPage() {
       apiFetch<{ created: number; existing: number }>('/golden-set/import-samples', {
         method: 'POST',
       }),
-    onSuccess: () => {
+    onSuccess: (data) => {
       void queryClient.invalidateQueries({ queryKey: ['golden-set'] });
+      toast.success(`Imported ${data.created} sample item(s)`);
     },
+    onError: (err: Error) => toast.error(err.message || 'Failed to import sample items'),
   });
 
   const cases = goldenQuery.data?.cases ?? [];
@@ -66,25 +74,29 @@ export function GoldenSetPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            loading={importSamplesMutation.isPending}
             onClick={() => importSamplesMutation.mutate()}
-            disabled={importSamplesMutation.isPending}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
           >
             {importSamplesMutation.isPending ? 'Importing...' : 'Import Public Sample Items'}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            loading={runMutation.isPending}
             onClick={() => runMutation.mutate(undefined)}
-            disabled={runMutation.isPending}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-medium disabled:opacity-60"
           >
-            <Play className="w-4 h-4" />
+            <Play className="w-4 h-4" aria-hidden="true" />
             {runMutation.isPending ? 'Queuing...' : 'Run All Matched Cases'}
-          </button>
+          </Button>
         </div>
       </header>
+
+      {goldenQuery.isError && (
+        <ErrorBanner
+          message={(goldenQuery.error as Error).message || 'Failed to load golden-set cases'}
+          onRetry={() => void goldenQuery.refetch()}
+        />
+      )}
 
       {runMutation.data && (
         <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 p-3 text-xs text-indigo-800 dark:text-indigo-200">
@@ -95,7 +107,12 @@ export function GoldenSetPage() {
       )}
 
       {goldenQuery.isLoading ? (
-        <div className="text-sm text-slate-500">Loading golden set cases...</div>
+        <LoadingSkeleton label="Loading golden-set cases..." />
+      ) : cases.length === 0 ? (
+        <EmptyState
+          title="No golden-set cases configured"
+          hint="Import public sample items to populate and run the extraction acceptance suite."
+        />
       ) : (
         <div className="space-y-4">
           {cases.map((c) => (

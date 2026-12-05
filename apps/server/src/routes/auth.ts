@@ -23,7 +23,7 @@ export const authRouter: ExpressRouter = Router();
 const REFRESH_COOKIE_NAME = 'pr_refresh';
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
-const REFRESH_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const REMEMBER_ME_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 function toAuthUser(user: IUser): AuthUser {
   return {
@@ -36,36 +36,44 @@ function toAuthUser(user: IUser): AuthUser {
   };
 }
 
-function setAuthCookies(res: Response, refreshToken: string, csrfToken: string): void {
+function setAuthCookies(
+  res: Response,
+  refreshToken: string,
+  csrfToken: string,
+  rememberMe = false,
+): void {
   const isProd = getEnv().NODE_ENV === 'production';
+  const sameSite = isProd ? ('none' as const) : ('lax' as const);
+  const maxAgeOpt = rememberMe ? { maxAge: REMEMBER_ME_MAX_AGE_MS } : {};
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
     httpOnly: true,
     secure: isProd,
-    sameSite: 'lax',
+    sameSite,
     path: '/api/v1/auth',
-    maxAge: REFRESH_MAX_AGE_MS,
+    ...maxAgeOpt,
   });
   res.cookie(CSRF_COOKIE_NAME, csrfToken, {
     httpOnly: false,
     secure: isProd,
-    sameSite: 'lax',
+    sameSite,
     path: '/',
-    maxAge: REFRESH_MAX_AGE_MS,
+    ...maxAgeOpt,
   });
 }
 
 function clearAuthCookies(res: Response): void {
   const isProd = getEnv().NODE_ENV === 'production';
+  const sameSite = isProd ? ('none' as const) : ('lax' as const);
   res.clearCookie(REFRESH_COOKIE_NAME, {
     httpOnly: true,
     secure: isProd,
-    sameSite: 'lax',
+    sameSite,
     path: '/api/v1/auth',
   });
   res.clearCookie(CSRF_COOKIE_NAME, {
     httpOnly: false,
     secure: isProd,
-    sameSite: 'lax',
+    sameSite,
     path: '/',
   });
 }
@@ -78,10 +86,11 @@ const loginRateLimit = createRateLimiter({
 
 authRouter.post('/login', loginRateLimit, validateBody(LoginRequestSchema), async (req, res, next) => {
   try {
-    const { email, password, totpCode } = req.body as {
+    const { email, password, totpCode, rememberMe } = req.body as {
       email: string;
       password: string;
       totpCode?: string;
+      rememberMe?: boolean;
     };
     const normalizedEmail = email.toLowerCase();
     const user = await User.findOne({ email: normalizedEmail });
@@ -144,9 +153,10 @@ authRouter.post('/login', loginRateLimit, validateBody(LoginRequestSchema), asyn
       }
     }
 
+    const persistSession = Boolean(rememberMe);
     const family = crypto.randomUUID();
     const accessToken = signAccessToken(String(user._id), user.role);
-    const refreshToken = signRefreshToken(String(user._id), family);
+    const refreshToken = signRefreshToken(String(user._id), family, persistSession);
     const csrfToken = generateCsrfToken();
 
     user.failedLoginAttempts = 0;
@@ -163,7 +173,7 @@ authRouter.post('/login', loginRateLimit, validateBody(LoginRequestSchema), asyn
       userAgent: req.headers['user-agent'],
     });
 
-    setAuthCookies(res, refreshToken, csrfToken);
+    setAuthCookies(res, refreshToken, csrfToken, persistSession);
     res.json({ accessToken, user: toAuthUser(user) });
   } catch (err) {
     next(err);
@@ -212,14 +222,19 @@ authRouter.post('/refresh', requireCsrf, async (req, res, next) => {
       throw new AppError(401, 'TOKEN_REUSE_DETECTED', 'Session revoked due to token mismatch');
     }
 
+    const persistSession = Boolean(payload.rememberMe);
     const nextAccessToken = signAccessToken(String(user._id), user.role);
-    const nextRefreshToken = signRefreshToken(String(user._id), user.refreshTokenFamily);
+    const nextRefreshToken = signRefreshToken(
+      String(user._id),
+      user.refreshTokenFamily,
+      persistSession,
+    );
     const nextCsrfToken = generateCsrfToken();
 
     user.refreshTokenHash = hashToken(nextRefreshToken);
     await user.save();
 
-    setAuthCookies(res, nextRefreshToken, nextCsrfToken);
+    setAuthCookies(res, nextRefreshToken, nextCsrfToken, persistSession);
     res.json({ accessToken: nextAccessToken, user: toAuthUser(user) });
   } catch (err) {
     next(err);
@@ -239,6 +254,27 @@ authRouter.post('/logout', requireCsrf, async (req, res, next) => {
       } catch {
         // Ignore invalid/expired token on logout
       }
+    }
+    clearAuthCookies(res);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/logout-all', requireAuth, requireCsrf, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    if (req.user?.id) {
+      await User.updateOne(
+        { _id: req.user.id },
+        { $unset: { refreshTokenHash: 1, refreshTokenFamily: 1 } },
+      );
+      await AuditLog.create({
+        event: 'auth.logout_all',
+        userId: req.user.id,
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
     }
     clearAuthCookies(res);
     res.json({ ok: true });

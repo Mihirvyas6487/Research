@@ -1,9 +1,12 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AlertRuleDto, NotificationDto } from '@painradar/shared';
-import { Bell, CheckCheck } from 'lucide-react';
+import { CheckCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
+import { Button } from '../components/Button';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 
 const RULE_LABELS: Record<string, string> = {
   cluster_score_above: 'New cluster with score above threshold',
@@ -17,6 +20,7 @@ const RULE_LABELS: Record<string, string> = {
 
 export function NotificationsPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const notifQuery = useQuery({
     queryKey: ['notifications'],
@@ -35,7 +39,11 @@ export function NotificationsPage() {
         method: 'POST',
         body: JSON.stringify({ all: true }),
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      toast.success('All notifications marked as read');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to mark notifications read'),
   });
 
   const toggleRule = useMutation({
@@ -46,7 +54,11 @@ export function NotificationsPage() {
           rules: nextRules.map((r) => ({ type: r.type, enabled: r.enabled, params: r.params })),
         }),
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['alert-rules'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['alert-rules'] });
+      toast.success('Alert rules updated');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to update alert rules'),
   });
 
   const notifications = notifQuery.data?.notifications ?? [];
@@ -63,26 +75,43 @@ export function NotificationsPage() {
             In-app notification history and per-rule alert toggles.
           </p>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          loading={markAllRead.isPending}
           onClick={() => markAllRead.mutate()}
           disabled={(notifQuery.data?.unreadCount ?? 0) === 0}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+          className="text-xs"
         >
-          <CheckCheck className="w-4 h-4" />
+          <CheckCheck className="w-4 h-4" aria-hidden="true" />
           Mark all read
-        </button>
+        </Button>
       </header>
+
+      {(notifQuery.isLoading || rulesQuery.isLoading) && (
+        <LoadingSkeleton label="Loading notifications and alert rules..." />
+      )}
+      {notifQuery.isError && (
+        <ErrorBanner
+          message={(notifQuery.error as Error).message || 'Failed to load notifications'}
+          onRetry={() => void notifQuery.refetch()}
+        />
+      )}
+      {rulesQuery.isError && (
+        <ErrorBanner
+          message={(rulesQuery.error as Error).message || 'Failed to load alert rules'}
+          onRetry={() => void rulesQuery.refetch()}
+        />
+      )}
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* History */}
         <section className="lg:col-span-7 space-y-3">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">History</h2>
           {notifications.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500">
-              <Bell className="w-7 h-7 mx-auto mb-2 opacity-40" />
-              No notifications yet.
-            </div>
+            <EmptyState
+              title="No notifications yet"
+              hint="Alerts appear here when high-pain signals, cluster spikes, or connector errors occur."
+            />
           ) : (
             notifications.map((n) => (
               <Link

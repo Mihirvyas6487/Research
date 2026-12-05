@@ -933,7 +933,10 @@ export async function runPhase3ForBrief(
     (brief.concepts?.length ?? 0) === 0;
 
   if (needsConcepts) {
-    const killEntries = await KillLog.find()
+    const killEntries = await KillLog.find({
+      origin: 'human_kill',
+      superseded: { $ne: true },
+    })
       .sort({ createdAt: -1 })
       .limit(50)
       .select({ conceptOneLiner: 1, reason: 1 })
@@ -1235,7 +1238,10 @@ export async function runSpeculativeConceptsDryRun(
   const conceptsPrompt = loadPrompt('concepts', conceptsVersion);
   const criticPrompt = loadPrompt('critic', criticVersion);
 
-  const killEntries = await KillLog.find()
+  const killEntries = await KillLog.find({
+    origin: 'human_kill',
+    superseded: { $ne: true },
+  })
     .sort({ createdAt: -1 })
     .limit(50)
     .select({ conceptOneLiner: 1, reason: 1 })

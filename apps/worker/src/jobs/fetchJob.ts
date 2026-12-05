@@ -87,7 +87,15 @@ export async function processFetchJob(
 
     await Source.updateOne(
       { name: target.sourceName },
-      { $set: { lastRunAt: now, lastStatus: 'ok' }, $unset: { lastError: 1 } },
+      {
+        $set: {
+          lastRunAt: now,
+          lastSuccessAt: now,
+          lastFetchedCount: items.length,
+          lastStatus: 'ok',
+        },
+        $unset: { lastError: 1 },
+      },
     );
 
     jobRun.status = 'completed';
@@ -107,7 +115,7 @@ export async function processFetchJob(
 
     await Source.updateOne(
       { name: target.sourceName },
-      { $set: { lastStatus: 'error', lastError: message } },
+      { $set: { lastRunAt: new Date(), lastStatus: 'error', lastError: message } },
     );
 
     jobRun.status = 'failed';

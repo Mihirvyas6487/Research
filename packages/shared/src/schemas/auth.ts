@@ -5,6 +5,7 @@ export const LoginRequestSchema = z.object({
   email: z.string().trim().email('Valid email is required'),
   password: z.string().min(1, 'Password is required'),
   totpCode: z.string().trim().length(6).optional(),
+  rememberMe: z.boolean().optional(),
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 

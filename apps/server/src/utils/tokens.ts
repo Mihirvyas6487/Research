@@ -11,6 +11,7 @@ export interface RefreshTokenPayload {
   sub: string;
   family: string;
   jti: string;
+  rememberMe?: boolean;
 }
 
 export function signAccessToken(userId: string, role: 'owner'): string {
@@ -25,13 +26,13 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
   return jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
 }
 
-export function signRefreshToken(userId: string, family: string): string {
+export function signRefreshToken(userId: string, family: string, rememberMe = false): string {
   const env = getEnv();
   const jti = crypto.randomUUID();
   return jwt.sign(
-    { sub: userId, family, jti } satisfies RefreshTokenPayload,
+    { sub: userId, family, jti, rememberMe } satisfies RefreshTokenPayload,
     env.JWT_REFRESH_SECRET,
-    { expiresIn: '14d' },
+    { expiresIn: rememberMe ? '30d' : '1d' },
   );
 }
 

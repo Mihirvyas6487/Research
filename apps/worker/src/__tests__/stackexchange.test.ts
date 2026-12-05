@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { StackExchangeConnector, parseSeTarget } from '../connectors/stackexchange.js';
+import {
+  DEFAULT_STACKEXCHANGE_TARGETS,
+  StackExchangeConnector,
+  parseSeTarget,
+} from '../connectors/stackexchange.js';
 
 const seFixture = {
   quota_remaining: 9500,
@@ -51,6 +55,7 @@ describe('StackExchangeConnector', () => {
 
     expect(updateQuotaFn).toHaveBeenCalledWith(9500);
     expect(items).toHaveLength(1);
+    expect(items[0]?.externalId).toBe('workplace:778899');
     expect(items[0]?.license).toBe('CC BY-SA 4.0');
     expect(items[0]?.communityLabel).toBe('workplace');
     expect(items[0]?.isPrivate).toBe(false);
@@ -70,5 +75,48 @@ describe('StackExchangeConnector', () => {
     await expect(
       connector.fetch({ id: 'se-2', sourceName: 'stackexchange', type: 'site', value: 'workplace' }),
     ).rejects.toThrow(/quota nearly exhausted/i);
+  });
+
+  it('caps 30-day backfill at maxItems across sites and defines default 12h targets', async () => {
+    const enabledSites = DEFAULT_STACKEXCHANGE_TARGETS.filter((t) => t.enabled).map((t) => t.value);
+    const disabledSites = DEFAULT_STACKEXCHANGE_TARGETS.filter((t) => !t.enabled).map((t) => t.value);
+    expect(enabledSites).toEqual(['softwarerecs', 'pm', 'webapps']);
+    expect(disabledSites).toEqual(['workplace', 'law', 'money', 'superuser']);
+    expect(DEFAULT_STACKEXCHANGE_TARGETS.every((t) => t.frequencyMinutes === 720)).toBe(true);
+
+    let seq = 1;
+    const fetchMock = vi.fn(async (url: string) => {
+      const siteMatch = String(url).match(/site=([^&]+)/);
+      const site = siteMatch?.[1] ?? 'pm';
+      const batch = Array.from({ length: 5 }, () => {
+        const id = seq++;
+        return {
+          question_id: id,
+          title: `Question ${id} on ${site}`,
+          body: 'Pain point body',
+          link: `https://${site}.stackexchange.com/questions/${id}`,
+          score: 3,
+          answer_count: 1,
+          creation_date: Math.floor(Date.now() / 1000) - 3600,
+          owner: { display_name: `user_${id}` },
+        };
+      });
+      return new Response(
+        JSON.stringify({ quota_remaining: 9000, has_more: true, items: batch }),
+        { status: 200 },
+      );
+    });
+
+    const connector = new StackExchangeConnector({
+      fetchFn: fetchMock as unknown as typeof fetch,
+      updateQuotaFn: async () => undefined,
+    });
+
+    const backfilled = await connector.fetchBackfill(['softwarerecs', 'pm', 'webapps'], {
+      days: 30,
+      maxItems: 6,
+    });
+    expect(backfilled).toHaveLength(6);
+    expect(backfilled.every((i) => i.license === 'CC BY-SA 4.0')).toBe(true);
   });
 });

@@ -1,10 +1,42 @@
-import { Source } from '@painradar/db';
+import { Source, WatchTarget } from '@painradar/db';
 import type { NormalizedItem, TopComment } from '@painradar/shared';
 import { computeContentHash, stripHtmlToText } from '../utils/hash.js';
 import type { Connector, WatchTargetInput } from './types.js';
 
 const SE_API_BASE = 'https://api.stackexchange.com/2.3';
 const MIN_QUOTA_BUFFER = 20;
+
+export const DEFAULT_STACKEXCHANGE_TARGETS: Array<{
+  value: string;
+  enabled: boolean;
+  frequencyMinutes: number;
+}> = [
+  { value: 'softwarerecs', enabled: true, frequencyMinutes: 720 },
+  { value: 'pm', enabled: true, frequencyMinutes: 720 },
+  { value: 'webapps', enabled: true, frequencyMinutes: 720 },
+  { value: 'workplace', enabled: false, frequencyMinutes: 720 },
+  { value: 'law', enabled: false, frequencyMinutes: 720 },
+  { value: 'money', enabled: false, frequencyMinutes: 720 },
+  { value: 'superuser', enabled: false, frequencyMinutes: 720 },
+];
+
+export async function ensureDefaultStackExchangeTargets(): Promise<void> {
+  for (const t of DEFAULT_STACKEXCHANGE_TARGETS) {
+    await WatchTarget.updateOne(
+      { sourceName: 'stackexchange', type: 'site', value: t.value },
+      {
+        $setOnInsert: {
+          sourceName: 'stackexchange',
+          type: 'site',
+          value: t.value,
+          enabled: t.enabled,
+          frequencyMinutes: t.frequencyMinutes,
+        },
+      },
+      { upsert: true },
+    );
+  }
+}
 
 interface SeOwner {
   display_name?: string | null;
@@ -31,6 +63,7 @@ interface SeQuestion {
 
 interface SeResponse {
   items?: SeQuestion[];
+  has_more?: boolean;
   backoff?: number;
   quota_remaining?: number;
   error_id?: number;
@@ -92,18 +125,32 @@ export class StackExchangeConnector implements Connector {
 
   public async fetch(target: WatchTargetInput, since?: Date): Promise<NormalizedItem[]> {
     const { site, tagged } = parseSeTarget(target.value);
+    const { items } = await this.fetchPage(site, tagged, {
+      fromdate: since ? Math.floor(since.getTime() / 1000) : undefined,
+      pagesize: 25,
+      page: 1,
+    });
+    return items;
+  }
+
+  public async fetchPage(
+    site: string,
+    tagged: string | undefined,
+    options: { fromdate?: number; page?: number; pagesize?: number } = {},
+  ): Promise<{ items: NormalizedItem[]; hasMore: boolean; quotaRemaining?: number }> {
     const params = new URLSearchParams({
       order: 'desc',
       sort: 'activity',
       site,
-      pagesize: '25',
+      pagesize: String(options.pagesize ?? 25),
+      page: String(options.page ?? 1),
       filter: 'withbody',
     });
 
     if (tagged) params.set('tagged', tagged);
     if (this.apiKey) params.set('key', this.apiKey);
-    if (since) {
-      params.set('fromdate', String(Math.floor(since.getTime() / 1000)));
+    if (options.fromdate !== undefined) {
+      params.set('fromdate', String(options.fromdate));
     }
 
     const url = `${SE_API_BASE}/questions?${params.toString()}`;
@@ -114,6 +161,12 @@ export class StackExchangeConnector implements Connector {
 
     const data = (await res.json()) as SeResponse;
     await this.recordQuota(data.quota_remaining);
+
+    if (data.error_id) {
+      throw new Error(
+        `Stack Exchange API error ${data.error_id}: ${data.error_message || 'unknown error'}`,
+      );
+    }
 
     if (data.quota_remaining !== undefined && data.quota_remaining <= MIN_QUOTA_BUFFER) {
       throw new Error(
@@ -129,7 +182,8 @@ export class StackExchangeConnector implements Connector {
     const items: NormalizedItem[] = [];
 
     for (const q of data.items ?? []) {
-      const externalId = String(q.question_id);
+      const qId = String(q.question_id);
+      const externalId = `${site}:${qId}`;
       const title = stripHtmlToText(q.title);
       const body = stripHtmlToText(q.body);
       if (!title && !body) continue;
@@ -146,7 +200,7 @@ export class StackExchangeConnector implements Connector {
       items.push({
         source: 'stackexchange',
         externalId,
-        url: q.link || `https://${site}.stackexchange.com/questions/${externalId}`,
+        url: q.link || `https://${site}.stackexchange.com/questions/${qId}`,
         title,
         body,
         authorHandle: q.owner?.display_name?.trim() || null,
@@ -162,6 +216,47 @@ export class StackExchangeConnector implements Connector {
       });
     }
 
-    return items;
+    return {
+      items,
+      hasMore: Boolean(data.has_more),
+      quotaRemaining: data.quota_remaining,
+    };
+  }
+
+  public async fetchBackfill(
+    sites: string[],
+    options: { days?: number; maxItems?: number } = {},
+  ): Promise<NormalizedItem[]> {
+    const days = options.days ?? 30;
+    const maxItems = options.maxItems ?? 300;
+    const fromdate = Math.floor((Date.now() - days * 24 * 60 * 60 * 1000) / 1000);
+    const collected: NormalizedItem[] = [];
+    const perSiteCap = Math.max(1, Math.ceil(maxItems / Math.max(1, sites.length)));
+
+    for (const rawSite of sites) {
+      if (collected.length >= maxItems) break;
+      const { site, tagged } = parseSeTarget(rawSite);
+      let page = 1;
+      let siteCount = 0;
+
+      while (collected.length < maxItems && siteCount < perSiteCap) {
+        const { items, hasMore } = await this.fetchPage(site, tagged, {
+          fromdate,
+          page,
+          pagesize: 50,
+        });
+        if (items.length === 0) break;
+
+        for (const item of items) {
+          if (collected.length >= maxItems || siteCount >= perSiteCap) break;
+          collected.push(item);
+          siteCount += 1;
+        }
+        if (!hasMore) break;
+        page += 1;
+      }
+    }
+
+    return collected;
   }
 }

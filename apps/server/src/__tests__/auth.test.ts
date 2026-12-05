@@ -170,4 +170,51 @@ describe('PainRadar Auth & Health API', () => {
     expect(lockedRes.status).toBe(423);
     expect(lockedRes.body.error.code).toBe('ACCOUNT_LOCKED');
   });
+
+  it('sets session-only cookie when rememberMe is false and 30d persistent cookie when true, plus logout-all', async () => {
+    const sessionLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'founder1@example.com', password: 'FounderSecret123!', rememberMe: false });
+    expect(sessionLogin.status).toBe(200);
+    const sessionCookies = sessionLogin.headers['set-cookie'] as unknown as string[];
+    const sessionRefresh = sessionCookies.find((c) => c.startsWith('pr_refresh='))!;
+    expect(sessionRefresh).toContain('HttpOnly');
+    expect(sessionRefresh).not.toContain('Max-Age=');
+    expect(sessionRefresh).not.toContain('Expires=');
+
+    const persistentLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'founder1@example.com', password: 'FounderSecret123!', rememberMe: true });
+    expect(persistentLogin.status).toBe(200);
+    const persistentCookies = persistentLogin.headers['set-cookie'] as unknown as string[];
+    const persistentRefresh = persistentCookies.find((c) => c.startsWith('pr_refresh='))!;
+    expect(persistentRefresh).toContain('Max-Age=2592000');
+
+    const csrfToken = persistentCookies
+      .find((c) => c.startsWith('pr_csrf='))!
+      .split(';')[0]!
+      .split('=')[1]!;
+
+    const refreshRes = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', persistentCookies)
+      .set('x-csrf-token', csrfToken);
+    expect(refreshRes.status).toBe(200);
+    const rotatedCookies = refreshRes.headers['set-cookie'] as unknown as string[];
+    expect(rotatedCookies.find((c) => c.startsWith('pr_refresh='))).toContain('Max-Age=2592000');
+
+    const nextCsrf = rotatedCookies
+      .find((c) => c.startsWith('pr_csrf='))!
+      .split(';')[0]!
+      .split('=')[1]!;
+
+    const logoutAllRes = await request(app)
+      .post('/api/v1/auth/logout-all')
+      .set('Authorization', `Bearer ${refreshRes.body.accessToken}`)
+      .set('Cookie', rotatedCookies)
+      .set('x-csrf-token', nextCsrf);
+    expect(logoutAllRes.status).toBe(200);
+    expect(logoutAllRes.body.ok).toBe(true);
+    expect(mockAuditLogs.some((l) => l.event === 'auth.logout_all')).toBe(true);
+  });
 });

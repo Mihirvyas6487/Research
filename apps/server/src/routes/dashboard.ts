@@ -192,3 +192,101 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
     next(err);
   }
 });
+
+async function computeYieldWindow(days: number) {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const items = await Item.find({ createdAt: { $gte: since } })
+    .select({ _id: 1, source: 1, communityLabel: 1, status: 1, extractionStatus: 1 })
+    .lean();
+
+  const itemIds = items.map((i) => i._id);
+  const records =
+    itemIds.length > 0
+      ? await PainRecord.find({
+          itemId: { $in: itemIds },
+          isLatest: true,
+          legacy: { $ne: true },
+          notRelevant: { $ne: true },
+        })
+          .select({ itemId: 1, evidenceVoice: 1, paySignal: 1 })
+          .lean()
+      : [];
+
+  const recordsByItem = new Map<string, Array<{ evidenceVoice?: string | null; paySignal?: string | null }>>();
+  for (const r of records) {
+    const k = String(r.itemId);
+    const list = recordsByItem.get(k) ?? [];
+    list.push(r);
+    recordsByItem.set(k, list);
+  }
+
+  const buckets = new Map<
+    string,
+    {
+      itemsCollected: number;
+      passedFilter: number;
+      extracted: number;
+      painRecords: number;
+      nonBuilderCount: number;
+      paySignalCount: number;
+    }
+  >();
+
+  for (const item of items) {
+    const sourceKey =
+      item.source === 'stackexchange' && item.communityLabel
+        ? `stackexchange:${item.communityLabel}`
+        : item.source;
+    const b = buckets.get(sourceKey) ?? {
+      itemsCollected: 0,
+      passedFilter: 0,
+      extracted: 0,
+      painRecords: 0,
+      nonBuilderCount: 0,
+      paySignalCount: 0,
+    };
+    b.itemsCollected += 1;
+    if (item.status !== 'filtered_out' && item.status !== 'new') {
+      b.passedFilter += 1;
+    }
+    if (
+      item.extractionStatus === 'done_with_records' ||
+      item.extractionStatus === 'done_empty'
+    ) {
+      b.extracted += 1;
+    }
+    const recs = recordsByItem.get(String(item._id)) ?? [];
+    b.painRecords += recs.length;
+    for (const r of recs) {
+      if (r.evidenceVoice !== 'builder_pitch') b.nonBuilderCount += 1;
+      if (r.paySignal && r.paySignal !== 'none') b.paySignalCount += 1;
+    }
+    buckets.set(sourceKey, b);
+  }
+
+  return Array.from(buckets.entries())
+    .sort((a, b) => b[1].itemsCollected - a[1].itemsCollected)
+    .map(([sourceKey, b]) => ({
+      sourceKey,
+      itemsCollected: b.itemsCollected,
+      passedFilter: b.passedFilter,
+      extracted: b.extracted,
+      painRecords: b.painRecords,
+      nonBuilderShare:
+        b.painRecords > 0 ? Math.round((b.nonBuilderCount / b.painRecords) * 100) : 0,
+      paySignalShare:
+        b.painRecords > 0 ? Math.round((b.paySignalCount / b.painRecords) * 100) : 0,
+    }));
+}
+
+dashboardRouter.get('/yield', async (_req, res, next) => {
+  try {
+    const [yield7d, yield30d] = await Promise.all([
+      computeYieldWindow(7),
+      computeYieldWindow(30),
+    ]);
+    res.json({ yield7d, yield30d });
+  } catch (err) {
+    next(err);
+  }
+});

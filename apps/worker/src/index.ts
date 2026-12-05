@@ -41,9 +41,17 @@ export {
 } from './llm/evidence.js';
 export { decodeHtmlEntities, stripHtmlToText, computeContentHash } from './utils/hash.js';
 export { loadPrompt } from './llm/promptRegistry.js';
+export {
+  StackExchangeConnector,
+  DEFAULT_STACKEXCHANGE_TARGETS,
+  ensureDefaultStackExchangeTargets,
+} from './connectors/stackexchange.js';
 import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
-import { StackExchangeConnector } from './connectors/stackexchange.js';
+import {
+  StackExchangeConnector,
+  ensureDefaultStackExchangeTargets,
+} from './connectors/stackexchange.js';
 import type { Connector } from './connectors/types.js';
 import { processBrainJob, type BrainJobPayload } from './jobs/brainJob.js';
 import { processClusterJob } from './jobs/clusterJob.js';
@@ -93,6 +101,7 @@ export async function startWorker(options?: {
   const brainQueue = new Queue('brain', { connection: redis });
   const gateway = new GeminiGateway({ redis, extractQueue });
   await gateway.syncQueuePauseState();
+  await ensureDefaultStackExchangeTargets();
 
   const connectors = new Map<string, Connector>();
   const hnConnector = new HackerNewsConnector({ redis });

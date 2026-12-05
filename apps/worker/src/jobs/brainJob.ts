@@ -669,6 +669,13 @@ export async function processBrainJob(
       { upsert: true, new: true },
     );
 
+    if (!isDryRun) {
+      await KillLog.updateMany?.(
+        { clusterId: payload.clusterId, origin: 'auto_drop', superseded: { $ne: true } },
+        { $set: { superseded: true, supersededAt: now } },
+      );
+    }
+
     if (!isDryRun && verdict === 'drop') {
       await KillLog.create({
         briefId: brief._id,
@@ -676,6 +683,8 @@ export async function processBrainJob(
         conceptOneLiner: finalAnalysis.problem_as_job_to_be_done,
         reason: verdictReason,
         tags: ['auto_drop', finalAnalysis.evidence_strength],
+        origin: 'auto_drop',
+        superseded: false,
       });
     }
 

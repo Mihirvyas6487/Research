@@ -38,8 +38,11 @@ export interface SourceDto {
   name: string;
   enabled: boolean;
   lastRunAt?: string | null;
+  lastSuccessAt?: string | null;
+  lastFetchedCount?: number | null;
   lastStatus: 'idle' | 'ok' | 'error';
   lastError?: string | null;
+  idleReason?: string | null;
   quota?: {
     remaining?: number;
     resetAt?: string | null;

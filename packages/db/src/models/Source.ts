@@ -6,6 +6,8 @@ export interface ISource extends Document {
   enabled: boolean;
   config: Record<string, unknown>;
   lastRunAt?: Date;
+  lastSuccessAt?: Date;
+  lastFetchedCount?: number;
   lastStatus: 'idle' | 'ok' | 'error';
   lastError?: string;
   quota?: {
@@ -27,6 +29,8 @@ const SourceSchema = new Schema<ISource>(
     enabled: { type: Boolean, default: false },
     config: { type: Schema.Types.Mixed, default: {} },
     lastRunAt: { type: Date, required: false },
+    lastSuccessAt: { type: Date, required: false },
+    lastFetchedCount: { type: Number, required: false },
     lastStatus: { type: String, enum: ['idle', 'ok', 'error'], default: 'idle' },
     lastError: { type: String, required: false },
     quota: {

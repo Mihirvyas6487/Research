@@ -1,4 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
+import type { KillLogOrigin } from '@painradar/shared';
 
 export interface IKillLog {
   briefId: mongoose.Types.ObjectId;
@@ -6,6 +7,9 @@ export interface IKillLog {
   conceptOneLiner: string;
   reason: string;
   tags: string[];
+  origin: KillLogOrigin;
+  superseded: boolean;
+  supersededAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -17,6 +21,15 @@ const KillLogSchema = new Schema<IKillLog>(
     conceptOneLiner: { type: String, required: true },
     reason: { type: String, required: true },
     tags: { type: [String], default: [] },
+    origin: {
+      type: String,
+      enum: ['human_kill', 'auto_drop'],
+      required: true,
+      default: 'human_kill',
+      index: true,
+    },
+    superseded: { type: Boolean, required: true, default: false, index: true },
+    supersededAt: { type: Date, default: null },
   },
   {
     collection: 'kill_log',

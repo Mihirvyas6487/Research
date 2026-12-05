@@ -7,6 +7,9 @@ import type {
 } from '@painradar/shared';
 import { Download, ExternalLink, Plus, Table, Columns3 } from 'lucide-react';
 import { apiFetch, getAccessToken } from '../api/client';
+import { Button } from '../components/Button';
+import { ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 
 const STATUSES: ProblemLogStatus[] = [
   'new',
@@ -29,6 +32,7 @@ const SCORE_FIELDS: Array<{ key: keyof ProblemLogScores; label: string }> = [
 
 export function ProblemLogPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [view, setView] = useState<'kanban' | 'table'>('kanban');
   const [selected, setSelected] = useState<ProblemLogEntryDto | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -54,7 +58,9 @@ export function ProblemLogPage() {
       setNewProblem('');
       setShowAdd(false);
       void queryClient.invalidateQueries({ queryKey: ['problem-log'] });
+      toast.success('Problem log entry created');
     },
+    onError: (err: Error) => toast.error(err.message || 'Failed to create entry'),
   });
 
   const updateEntry = useMutation({
@@ -76,7 +82,9 @@ export function ProblemLogPage() {
     onSuccess: (res) => {
       if (selected?.id === res.entry.id) setSelected(res.entry);
       void queryClient.invalidateQueries({ queryKey: ['problem-log'] });
+      toast.success('Entry updated');
     },
+    onError: (err: Error) => toast.error(err.message || 'Failed to update entry'),
   });
 
   const addNote = useMutation({
@@ -141,40 +149,36 @@ export function ProblemLogPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={() => setView(view === 'kanban' ? 'table' : 'kanban')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
+            className="text-xs"
           >
-            {view === 'kanban' ? <Table className="w-4 h-4" /> : <Columns3 className="w-4 h-4" />}
+            {view === 'kanban' ? <Table className="w-4 h-4" aria-hidden="true" /> : <Columns3 className="w-4 h-4" aria-hidden="true" />}
             {view === 'kanban' ? 'Table View' : 'Kanban View'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExport('csv')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
-          >
-            <Download className="w-4 h-4" />
+          </Button>
+          <Button variant="secondary" onClick={() => void handleExport('csv')} className="text-xs">
+            <Download className="w-4 h-4" aria-hidden="true" />
             Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExport('json')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
-          >
-            <Download className="w-4 h-4" />
+          </Button>
+          <Button variant="secondary" onClick={() => void handleExport('json')} className="text-xs">
+            <Download className="w-4 h-4" aria-hidden="true" />
             JSON
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAdd((s) => !s)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-medium"
-          >
-            <Plus className="w-4 h-4" />
+          </Button>
+          <Button onClick={() => setShowAdd((s) => !s)} className="text-xs">
+            <Plus className="w-4 h-4" aria-hidden="true" />
             New Entry
-          </button>
+          </Button>
         </div>
       </header>
+
+      {logQuery.isLoading && <LoadingSkeleton label="Loading problem log..." />}
+      {logQuery.isError && (
+        <ErrorBanner
+          message={(logQuery.error as Error).message || 'Failed to load problem log'}
+          onRetry={() => void logQuery.refetch()}
+        />
+      )}
 
       {showAdd && (
         <form

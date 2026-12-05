@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ExtractionTraceDto, ItemDto, PainRecordDto } from '@painradar/shared';
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
+import { Button } from '../components/Button';
+import { ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 
 interface ItemsPageResponse {
   items: ItemDto[];
@@ -26,13 +30,29 @@ interface ItemDetailResponse {
 
 export function ExplorePage() {
   const queryClient = useQueryClient();
-  const [q, setQ] = useState('');
+  const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const [q, setQ] = useState(() => searchParams.get('q') ?? '');
+  const [debouncedQ, setDebouncedQ] = useState(() => searchParams.get('q') ?? '');
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
   const [needsReview, setNeedsReview] = useState(false);
   const [failedOnly, setFailedOnly] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showRawTrace, setShowRawTrace] = useState(false);
+
+  useEffect(() => {
+    const paramQ = searchParams.get('q');
+    if (paramQ !== null && paramQ !== q) {
+      setQ(paramQ);
+      setDebouncedQ(paramQ);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(q.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [q]);
 
   const detailQuery = useQuery({
     queryKey: ['item-detail', expandedId],
@@ -44,6 +64,10 @@ export function ExplorePage() {
     mutationFn: (id: string) => apiFetch(`/items/${id}/reextract`, { method: 'POST' }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['items'] });
+      toast.success('Item queued for re-extraction');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to queue re-extraction');
     },
   });
 
@@ -74,14 +98,21 @@ export function ExplorePage() {
           ],
         }),
       }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['problem-log'] });
+      toast.success('Promoted pain point to Problem Log');
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to promote pain point');
+    },
   });
 
   const itemsQuery = useInfiniteQuery({
-    queryKey: ['items', q, status, source, needsReview, failedOnly],
+    queryKey: ['items', debouncedQ, status, source, needsReview, failedOnly],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ limit: '25' });
-      if (q.trim()) params.set('q', q.trim());
+      if (debouncedQ) params.set('q', debouncedQ);
       if (status) params.set('status', status);
       if (source) params.set('source', source);
       if (needsReview) params.set('needsReview', 'true');
@@ -105,18 +136,28 @@ export function ExplorePage() {
         </p>
       </header>
 
+      {itemsQuery.isLoading && <LoadingSkeleton label="Loading items..." />}
+      {itemsQuery.isError && (
+        <ErrorBanner
+          message={(itemsQuery.error as Error).message || 'Failed to load items'}
+          onRetry={() => void itemsQuery.refetch()}
+        />
+      )}
+
       <div className="flex flex-wrap gap-3">
         <input
           type="search"
+          aria-label="Search titles and bodies"
           placeholder="Search titles & bodies..."
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          className="flex-1 min-w-[200px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+          className="flex-1 min-w-[200px] min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
         />
         <select
+          aria-label="Filter by source"
           value={source}
           onChange={(e) => setSource(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+          className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
         >
           <option value="">All sources</option>
           <option value="hn">Hacker News</option>
@@ -125,9 +166,10 @@ export function ExplorePage() {
           <option value="manual">Manual</option>
         </select>
         <select
+          aria-label="Filter by status"
           value={status}
           onChange={(e) => setStatus(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+          className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
         >
           <option value="">All statuses</option>
           <option value="queued_for_extraction">Queued for extraction</option>
@@ -136,7 +178,7 @@ export function ExplorePage() {
           <option value="extraction_failed">Extraction failed</option>
           <option value="new">New</option>
         </select>
-        <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm cursor-pointer">
+        <label className="inline-flex items-center gap-2 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
           <input
             type="checkbox"
             checked={needsReview}
@@ -145,7 +187,7 @@ export function ExplorePage() {
           />
           Needs review
         </label>
-        <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm cursor-pointer">
+        <label className="inline-flex items-center gap-2 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-800 dark:text-slate-200 cursor-pointer">
           <input
             type="checkbox"
             checked={failedOnly}
@@ -158,7 +200,7 @@ export function ExplorePage() {
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500">
+          <thead className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-600 dark:text-slate-300">
             <tr>
               <th className="w-8 px-3 py-3" />
               <th className="px-3 py-3">Source</th>
@@ -226,14 +268,15 @@ export function ExplorePage() {
                               ))}
                             </div>
                             <div className="flex items-center gap-3">
-                              <button
-                                type="button"
+                              <Button
+                                variant="secondary"
+                                loading={reextractMutation.isPending}
                                 onClick={() => reextractMutation.mutate(item.id)}
-                                className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                                className="text-xs"
                               >
-                                <Sparkles className="w-3 h-3" />
+                                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                                 Re-extract
-                              </button>
+                              </Button>
                               {item.license && (
                                 <span className="rounded bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
                                   {item.license}

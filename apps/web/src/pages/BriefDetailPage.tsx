@@ -18,6 +18,8 @@ function isEvidencePlanV2(plan: EvidencePlan): plan is EvidencePlanV2 {
 import { ArrowLeft, ExternalLink, FlaskConical } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
+import { ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { useToast } from '../components/Toast';
 
 interface BriefDetailResponse {
   brief: OpportunityBriefDto & {
@@ -247,12 +249,69 @@ function ConceptCard({ entry, index }: { entry: BriefConceptEntry; index: number
 export function BriefDetailPage() {
   const { id } = useParams();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [showTrace, setShowTrace] = useState(false);
+  const [reviewerNote, setReviewerNote] = useState('');
+  const [reviewTags, setReviewTags] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [noteDate, setNoteDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [noteType, setNoteType] = useState<'reddit' | 'upwork' | 'survey' | 'interview' | 'other'>(
+    'interview',
+  );
+  const [noteSummary, setNoteSummary] = useState('');
+  const [noteResponses, setNoteResponses] = useState('');
+  const [notePaid, setNotePaid] = useState('');
 
   const detailQuery = useQuery({
     queryKey: ['brain-brief', id],
     enabled: Boolean(id),
     queryFn: () => apiFetch<BriefDetailResponse>(`/brain/briefs/${id}`),
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: (payload: {
+      status: 'shortlisted' | 'interviewing' | 'rejected' | 'killed';
+      reviewerNote?: string;
+      tags?: string[];
+    }) =>
+      apiFetch(`/brain/briefs/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (_data, variables) => {
+      setReviewError(null);
+      void queryClient.invalidateQueries({ queryKey: ['brain-brief', id] });
+      void queryClient.invalidateQueries({ queryKey: ['brain-briefs'] });
+      void queryClient.invalidateQueries({ queryKey: ['kill-log'] });
+      toast.success(`Brief marked as ${variables.status}`);
+    },
+    onError: (err) => {
+      const msg = (err as Error).message;
+      setReviewError(msg);
+      toast.error(msg || 'Review action failed');
+    },
+  });
+
+  const addEvidenceNoteMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(`/brain/briefs/${id}/evidence-notes`, {
+        method: 'POST',
+        body: JSON.stringify({
+          date: noteDate,
+          type: noteType,
+          summary: noteSummary.trim(),
+          responsesCount: noteResponses ? Number(noteResponses) : undefined,
+          paidCount: notePaid ? Number(notePaid) : undefined,
+        }),
+      }),
+    onSuccess: () => {
+      setNoteSummary('');
+      setNoteResponses('');
+      setNotePaid('');
+      void queryClient.invalidateQueries({ queryKey: ['brain-brief', id] });
+      toast.success('Field evidence note added');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to add evidence note'),
   });
 
   const speculativeMutation = useMutation({
@@ -263,11 +322,22 @@ export function BriefDetailPage() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['brain-brief', id] });
+      toast.success('Speculative concepts dry run queued');
     },
+    onError: (err: Error) => toast.error(err.message || 'Failed to queue dry run'),
   });
 
   if (detailQuery.isLoading) {
-    return <div className="text-sm text-slate-500">Loading opportunity brief...</div>;
+    return <LoadingSkeleton label="Loading opportunity brief..." />;
+  }
+
+  if (detailQuery.isError) {
+    return (
+      <ErrorBanner
+        message={`Failed to load opportunity brief: ${(detailQuery.error as Error).message}`}
+        onRetry={() => void detailQuery.refetch()}
+      />
+    );
   }
 
   const data = detailQuery.data;
@@ -708,6 +778,169 @@ export function BriefDetailPage() {
           ))}
         </section>
       )}
+
+      {!brief.isDryRun && (
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">Human Review Actions</h2>
+            {brief.reviewerNote && (
+              <span className="text-slate-500">Current note: {brief.reviewerNote}</span>
+            )}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input
+              type="text"
+              placeholder="Reviewer note (required for Reject or Kill)..."
+              value={reviewerNote}
+              onChange={(e) => setReviewerNote(e.target.value)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              placeholder="Optional tags for kill log (comma-separated)..."
+              value={reviewTags}
+              onChange={(e) => setReviewTags(e.target.value)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+            />
+          </div>
+          {reviewError && (
+            <div role="alert" className="text-rose-600 dark:text-rose-400">
+              {reviewError}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['shortlisted', 'Shortlist', 'bg-emerald-600 hover:bg-emerald-700 text-white'],
+                ['interviewing', 'Mark Interviewing', 'bg-indigo-600 hover:bg-indigo-700 text-white'],
+                ['rejected', 'Reject', 'bg-slate-600 hover:bg-slate-700 text-white'],
+                ['killed', 'Kill (add to Kill Log)', 'bg-rose-600 hover:bg-rose-700 text-white'],
+              ] as const
+            ).map(([statusVal, label, cls]) => (
+              <button
+                key={statusVal}
+                type="button"
+                disabled={reviewMutation.isPending}
+                onClick={() => {
+                  if (
+                    (statusVal === 'rejected' || statusVal === 'killed') &&
+                    !reviewerNote.trim()
+                  ) {
+                    setReviewError(`A reviewer note is required to mark as ${statusVal}.`);
+                    return;
+                  }
+                  const tags = reviewTags
+                    .split(',')
+                    .map((t) => t.trim())
+                    .filter(Boolean);
+                  reviewMutation.mutate({
+                    status: statusVal,
+                    reviewerNote: reviewerNote.trim() || undefined,
+                    tags,
+                  });
+                }}
+                className={`rounded-lg px-3 py-1.5 font-medium disabled:opacity-50 ${cls}`}
+              >
+                {reviewMutation.isPending && reviewMutation.variables?.status === statusVal
+                  ? 'Saving...'
+                  : label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Field Evidence Notes */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 text-xs">
+        <h2 className="text-base font-semibold">
+          Field Evidence Notes ({brief.fieldEvidenceNotes?.length ?? 0})
+        </h2>
+        {(brief.fieldEvidenceNotes ?? []).length > 0 && (
+          <ul className="space-y-2">
+            {(brief.fieldEvidenceNotes ?? []).map((note) => (
+              <li
+                key={note.id}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-slate-500">
+                  <span className="rounded bg-indigo-100 dark:bg-indigo-950 px-1.5 py-0.5 font-semibold uppercase text-indigo-700 dark:text-indigo-300">
+                    {note.type}
+                  </span>
+                  <span>{note.date}</span>
+                  {note.responsesCount !== null && note.responsesCount !== undefined && (
+                    <span>Responses: {note.responsesCount}</span>
+                  )}
+                  {note.paidCount !== null && note.paidCount !== undefined && (
+                    <span>Paid: {note.paidCount}</span>
+                  )}
+                </div>
+                <p className="text-slate-900 dark:text-slate-100">{note.summary}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (noteSummary.trim()) addEvidenceNoteMutation.mutate();
+          }}
+          className="grid gap-2 sm:grid-cols-4 pt-1"
+        >
+          <input
+            type="date"
+            value={noteDate}
+            onChange={(e) => setNoteDate(e.target.value)}
+            required
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+          />
+          <select
+            value={noteType}
+            onChange={(e) =>
+              setNoteType(
+                e.target.value as 'reddit' | 'upwork' | 'survey' | 'interview' | 'other',
+              )
+            }
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+          >
+            <option value="interview">interview</option>
+            <option value="survey">survey</option>
+            <option value="reddit">reddit</option>
+            <option value="upwork">upwork</option>
+            <option value="other">other</option>
+          </select>
+          <input
+            type="number"
+            min={0}
+            placeholder="Responses (opt)"
+            value={noteResponses}
+            onChange={(e) => setNoteResponses(e.target.value)}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+          />
+          <input
+            type="number"
+            min={0}
+            placeholder="Paid count (opt)"
+            value={notePaid}
+            onChange={(e) => setNotePaid(e.target.value)}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+          />
+          <textarea
+            rows={2}
+            required
+            placeholder="Summary of field evidence..."
+            value={noteSummary}
+            onChange={(e) => setNoteSummary(e.target.value)}
+            className="sm:col-span-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+          />
+          <button
+            type="submit"
+            disabled={addEvidenceNoteMutation.isPending || !noteSummary.trim()}
+            className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 font-medium disabled:opacity-50"
+          >
+            {addEvidenceNoteMutation.isPending ? 'Saving...' : 'Add Evidence Note'}
+          </button>
+        </form>
+      </section>
 
       {sourceItems.length > 0 && (
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
