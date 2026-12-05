@@ -31,6 +31,12 @@ Set `EMAIL_PROVIDER` to `smtp`, `resend`, or `none`:
 - `EMAIL_FROM`
 - `RESEND_API_KEY`
 
+### Option C: Google Apps Script Webhook (Recommended for Render Free Tier + Gmail)
+Works over HTTPS (`443`) without SMTP ports or a custom domain:
+- `EMAIL_PROVIDER=apps_script`
+- `EMAIL_WEBHOOK_URL` (the deployed Apps Script Web App `/exec` URL)
+- `EMAIL_WEBHOOK_SECRET` (any shared secret string matching `WEBHOOK_SECRET` in your Apps Script)
+
 ### App Links
 - `APP_BASE_URL` (e.g. `https://your-app.vercel.app`) — used to build links inside email bodies.
 

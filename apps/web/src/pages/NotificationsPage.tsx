@@ -26,7 +26,7 @@ interface DeliveryStatusDto {
   };
   email: {
     configured: boolean;
-    provider: 'smtp' | 'resend' | 'none';
+    provider: 'smtp' | 'resend' | 'apps_script' | 'none';
     missingEnvVars: string[];
   };
   recentDeliveryFailures: Array<{

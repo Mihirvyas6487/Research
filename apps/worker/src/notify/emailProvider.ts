@@ -7,26 +7,35 @@ export interface EmailMessage {
   html: string;
 }
 
+export type EmailProviderName = 'smtp' | 'resend' | 'apps_script' | 'none';
+
 export interface EmailProvider {
-  name: 'smtp' | 'resend' | 'none';
+  name: EmailProviderName;
   send(msg: EmailMessage): Promise<void>;
 }
 
 export interface EmailConfigStatus {
   configured: boolean;
-  provider: 'smtp' | 'resend' | 'none';
+  provider: EmailProviderName;
   missingEnvVars: string[];
 }
 
 export function getEmailConfigStatus(env: NodeJS.ProcessEnv = process.env): EmailConfigStatus {
   const rawProvider = (env.EMAIL_PROVIDER || 'none').toLowerCase();
-  const provider: 'smtp' | 'resend' | 'none' =
-    rawProvider === 'smtp' || rawProvider === 'resend' ? rawProvider : 'none';
+  const provider: EmailProviderName =
+    rawProvider === 'smtp' || rawProvider === 'resend' || rawProvider === 'apps_script'
+      ? rawProvider
+      : 'none';
 
   const missing: string[] = [];
   if (provider === 'none') {
     missing.push('EMAIL_PROVIDER');
     return { configured: false, provider, missingEnvVars: missing };
+  }
+
+  if (provider === 'apps_script') {
+    if (!env.EMAIL_WEBHOOK_URL?.trim()) missing.push('EMAIL_WEBHOOK_URL');
+    return { configured: missing.length === 0, provider, missingEnvVars: missing };
   }
 
   if (!env.EMAIL_FROM?.trim()) missing.push('EMAIL_FROM');
@@ -55,6 +64,44 @@ export function createEmailProvider(env: NodeJS.ProcessEnv = process.env): Email
         throw new Error(
           `Email provider (${status.provider}) is not configured. Missing: ${status.missingEnvVars.join(', ')}`,
         );
+      },
+    };
+  }
+
+  if (status.provider === 'apps_script') {
+    const webhookUrl = env.EMAIL_WEBHOOK_URL!.trim();
+    const secret = env.EMAIL_WEBHOOK_SECRET?.trim() || '';
+    return {
+      name: 'apps_script',
+      async send(msg) {
+        const res = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(15_000),
+          body: JSON.stringify({
+            secret,
+            to: msg.to,
+            subject: msg.subject,
+            text: msg.text,
+            html: msg.html,
+          }),
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          throw new Error(`Apps Script HTTP ${res.status}: ${errText.slice(0, 200)}`);
+        }
+        const bodyText = await res.text().catch(() => '');
+        if (bodyText) {
+          try {
+            const parsed = JSON.parse(bodyText) as { ok?: boolean; error?: string };
+            if (parsed.ok === false) {
+              throw new Error(`Apps Script error: ${parsed.error || 'unknown'}`);
+            }
+          } catch (e) {
+            if (e instanceof SyntaxError) return;
+            throw e;
+          }
+        }
       },
     };
   }

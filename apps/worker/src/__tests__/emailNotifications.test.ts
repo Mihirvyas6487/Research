@@ -64,7 +64,12 @@ import {
   EmailNotificationCoordinator,
   type EmailSettingsSnapshot,
 } from '../notify/emailService.js';
-import type { EmailMessage, EmailProvider } from '../notify/emailProvider.js';
+import {
+  createEmailProvider,
+  getEmailConfigStatus,
+  type EmailMessage,
+  type EmailProvider,
+} from '../notify/emailProvider.js';
 
 function baseSettings(overrides: Partial<EmailSettingsSnapshot> = {}): EmailSettingsSnapshot {
   return {
@@ -299,5 +304,51 @@ describe('EmailNotificationCoordinator', () => {
     expect(sentLogs.some((l) => l.eventKey === 'fail-1' && l.status === 'failed')).toBe(true);
     expect(inAppNotifications).toHaveLength(1);
     expect(inAppNotifications[0]?.title).toBe('Email delivery failed');
+  });
+
+  it('supports apps_script HTTPS webhook provider', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+    const status = getEmailConfigStatus({
+      EMAIL_PROVIDER: 'apps_script',
+      EMAIL_WEBHOOK_URL: 'https://script.google.com/macros/s/test/exec',
+    });
+    expect(status).toEqual({
+      configured: true,
+      provider: 'apps_script',
+      missingEnvVars: [],
+    });
+
+    const provider = createEmailProvider({
+      EMAIL_PROVIDER: 'apps_script',
+      EMAIL_WEBHOOK_URL: 'https://script.google.com/macros/s/test/exec',
+      EMAIL_WEBHOOK_SECRET: 'my-secret',
+    });
+    expect(provider.name).toBe('apps_script');
+
+    await provider.send({
+      to: 'a@example.com, b@example.com',
+      subject: 'Test',
+      text: 'Hello',
+      html: '<p>Hello</p>',
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [, init] = fetchSpy.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({
+      secret: 'my-secret',
+      to: 'a@example.com, b@example.com',
+      subject: 'Test',
+      text: 'Hello',
+      html: '<p>Hello</p>',
+    });
+    fetchSpy.mockRestore();
   });
 });
