@@ -1,6 +1,7 @@
 import { Item, ProblemLogEntry } from '@painradar/db';
 import { Router, type Router as ExpressRouter } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { buildFullBackupPayload, formatBackupFilename } from '../services/backupService.js';
 
 export const exportRouter: ExpressRouter = Router();
 exportRouter.use(requireAuth);
@@ -96,6 +97,18 @@ exportRouter.get('/search.csv', async (req, res, next) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="painradar-search-export.csv"');
     res.send(csv);
+  } catch (err) {
+    next(err);
+  }
+});
+
+exportRouter.get('/all.json', async (_req, res, next) => {
+  try {
+    const payload = await buildFullBackupPayload();
+    const filename = formatBackupFilename();
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.json(payload);
   } catch (err) {
     next(err);
   }

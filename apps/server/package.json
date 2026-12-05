@@ -14,6 +14,8 @@
     "compare:models": "tsx src/scripts/compareModels.ts",
     "comment:audit": "tsx src/scripts/commentAudit.ts",
     "compare:comment-labels": "tsx src/scripts/compareCommentLabels.ts",
+    "backup": "tsx src/scripts/backupData.ts",
+    "restore": "tsx src/scripts/restoreData.ts",
     "test": "vitest run"
   },
   "dependencies": {

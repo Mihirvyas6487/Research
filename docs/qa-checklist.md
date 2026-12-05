@@ -22,3 +22,29 @@ Use this checklist before releases or after deploying changes to Vercel (`apps/w
 - [ ] **Clusters & Brain**: Run clustering on **Clusters**, trigger a **Dry-run analysis** on **Brain**, and verify loading/error/empty states.
 - [ ] **Human Review & Kill Log**: On a Brief detail page, verify **Reject** and **Kill** require a reviewer note. Kill a brief and confirm it appears under **Kill Log** with `human_kill` badge alongside `auto_drop` entries (`auto-dropped (can be re-evaluated)`), and filter by origin. Add a dated **Field Evidence Note** (`reddit | upwork | survey | interview | other`).
 - [ ] **Manual Import**: Paste a thread/review on **Manual Import**, submit, and verify toast + creation count.
+
+## 4. Post-Deploy Real-Environment Smoke Test (Read-Only)
+Run after each Vercel/Render deploy against a dedicated test account (never writes data):
+```bash
+SMOKE_BASE_URL="https://your-app.vercel.app" \
+SMOKE_EMAIL="smoke-test@example.com" \
+SMOKE_PASSWORD="your-test-password" \
+pnpm --filter @painradar/web test:smoke
+```
+PowerShell:
+```powershell
+$env:SMOKE_BASE_URL="https://your-app.vercel.app"
+$env:SMOKE_EMAIL="smoke-test@example.com"
+$env:SMOKE_PASSWORD="your-test-password"
+pnpm --filter @painradar/web test:smoke
+```
+This logs in, visits all 11 pages, asserts zero `console.error` / `pageerror` events, and asserts zero mutating (`POST`/`PATCH`/`PUT`/`DELETE`) API requests after login.
+
+## 5. Full JSON Backup & Restore CLI
+```bash
+# Export timestamped JSON backup to ./backups/
+pnpm --filter @painradar/server backup
+
+# Restore idempotently from a backup file
+pnpm --filter @painradar/server restore ./backups/painradar-backup-YYYY-MM-DDTHH-MM-SS-SSSZ.json
+```
