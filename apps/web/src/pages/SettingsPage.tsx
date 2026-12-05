@@ -1025,10 +1025,12 @@ export function SettingsPage() {
 
           <div className="grid gap-3 sm:grid-cols-2 text-xs">
             <div className="sm:col-span-2">
-              <label className="block mb-1 font-medium">Recipient Email</label>
+              <label className="block mb-1 font-medium">
+                Recipient Email(s) (comma-separated)
+              </label>
               <input
-                type="email"
-                placeholder="founder@example.com"
+                type="text"
+                placeholder="Mihirvyas6487@gmail.com, dhruvvyas3005@gmail.com"
                 value={recipientEmail}
                 onChange={(e) => setRecipientEmail(e.target.value)}
                 className="w-full min-h-[40px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"

@@ -76,7 +76,20 @@ export const UpdateSettingsSchema = z.object({
   geminiLimits: z.record(GeminiModelLimitSchema).optional(),
   emailNotifications: z
     .object({
-      recipientEmail: z.string().trim().email().or(z.literal('')).optional(),
+      recipientEmail: z
+        .string()
+        .trim()
+        .refine(
+          (val) =>
+            val === '' ||
+            val
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .every((e) => z.string().email().safeParse(e).success),
+          'Enter one or more valid comma-separated email addresses',
+        )
+        .optional(),
       dailyCap: z.coerce.number().int().min(1).max(100).optional(),
       bundleWindowMinutes: z.coerce.number().int().min(1).max(120).optional(),
       longJobThresholdSeconds: z.coerce.number().int().min(10).max(3600).optional(),

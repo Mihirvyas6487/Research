@@ -91,6 +91,10 @@ export function createEmailProvider(env: NodeJS.ProcessEnv = process.env): Email
   return {
     name: 'resend',
     async send(msg) {
+      const recipients = msg.to
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -99,7 +103,7 @@ export function createEmailProvider(env: NodeJS.ProcessEnv = process.env): Email
         },
         body: JSON.stringify({
           from,
-          to: [msg.to],
+          to: recipients,
           subject: msg.subject,
           text: msg.text,
           html: msg.html,
