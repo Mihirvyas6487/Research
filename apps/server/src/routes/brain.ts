@@ -1,0 +1,234 @@
+import {
+  BrainRun,
+  Cluster,
+  Item,
+  KillLog,
+  OpportunityBrief,
+  PainRecord,
+} from '@painradar/db';
+import { buildClusterDossier } from '@painradar/worker';
+import { Queue } from 'bullmq';
+import { Router, type Router as ExpressRouter } from 'express';
+import mongoose from 'mongoose';
+import { getEnv } from '../config/env.js';
+import { getRedis } from '../config/redis.js';
+import { requireAuth } from '../middleware/auth.js';
+import { AppError } from '../utils/errors.js';
+
+export const brainRouter: ExpressRouter = Router();
+brainRouter.use(requireAuth);
+
+brainRouter.post('/run', async (req, res, next) => {
+  try {
+    const env = getEnv();
+    const redis = getRedis(env.REDIS_URL);
+    const brainQueue = new Queue('brain', { connection: redis });
+
+    const clusterId = typeof req.body?.clusterId === 'string' ? req.body.clusterId : undefined;
+    const force = Boolean(req.body?.force);
+
+    if (clusterId) {
+      if (!mongoose.isValidObjectId(clusterId)) {
+        await brainQueue.close();
+        throw new AppError(400, 'INVALID_ID', 'Invalid cluster ID');
+      }
+      const job = await brainQueue.add(
+        'analyze-cluster',
+        { clusterId, force },
+        { jobId: `brain-${clusterId}-${Date.now()}` },
+      );
+      await brainQueue.close();
+      res.status(202).json({ queued: 1, jobIds: [job.id] });
+      return;
+    }
+
+    const clusters = await Cluster.find().sort({ score: -1 }).lean();
+    const jobIds: string[] = [];
+    let ineligible = 0;
+
+    for (const c of clusters) {
+      const built = await buildClusterDossier(String(c._id));
+      if (!built.eligible) {
+        ineligible += 1;
+        continue;
+      }
+      const job = await brainQueue.add(
+        'analyze-cluster',
+        { clusterId: String(c._id), force },
+        { jobId: `brain-${String(c._id)}-${Date.now()}` },
+      );
+      if (job.id) jobIds.push(job.id);
+    }
+
+    await brainQueue.close();
+    res.status(202).json({ queued: jobIds.length, ineligible, jobIds });
+  } catch (err) {
+    next(err);
+  }
+});
+
+brainRouter.get('/briefs', async (req, res, next) => {
+  try {
+    const filter: Record<string, unknown> = {};
+    if (typeof req.query.verdict === 'string' && req.query.verdict) {
+      filter.verdict = req.query.verdict;
+    }
+    if (typeof req.query.status === 'string' && req.query.status) {
+      filter.status = req.query.status;
+    }
+
+    const briefs = await OpportunityBrief.find(filter).sort({ updatedAt: -1 }).lean();
+    const clusterIds = Array.from(new Set(briefs.map((b) => b.clusterId)));
+    const clusters = await Cluster.find({ _id: { $in: clusterIds } })
+      .select({ _id: 1, title: 1, score: 1 })
+      .lean();
+    const clusterMap = new Map(clusters.map((c) => [String(c._id), c]));
+
+    res.json({
+      briefs: briefs.map((b) => {
+        const cl = clusterMap.get(String(b.clusterId));
+        return {
+          id: String(b._id),
+          clusterId: String(b.clusterId),
+          clusterTitle: cl?.title ?? 'Untitled Cluster',
+          clusterScore: cl?.score ?? 0,
+          dossierHash: b.dossierHash,
+          analysis: b.analysis,
+          verdict: b.verdict,
+          verdictReason: b.verdictReason,
+          downgradedFromProceed: Boolean(b.downgradedFromProceed),
+          status: b.status,
+          errorCode: b.errorCode ?? null,
+          errorMessage: b.errorMessage ?? null,
+          attempts: b.attempts ?? 0,
+          promptVersions: b.promptVersions,
+          model: b.model ?? null,
+          createdAt: b.createdAt.toISOString(),
+          updatedAt: b.updatedAt.toISOString(),
+        };
+      }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+brainRouter.get('/briefs/:id', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new AppError(400, 'INVALID_ID', 'Invalid brief ID');
+    }
+
+    const brief = await OpportunityBrief.findById(req.params.id).lean();
+    if (!brief) {
+      throw new AppError(404, 'BRIEF_NOT_FOUND', 'Opportunity brief not found');
+    }
+
+    const [cluster, storedRecords] = await Promise.all([
+      Cluster.findById(brief.clusterId).lean(),
+      PainRecord.find({
+        clusterId: brief.clusterId,
+        isLatest: true,
+        quoteVerified: true,
+        legacy: { $ne: true },
+      })
+        .sort({ painIntensity: -1, createdAt: -1 })
+        .lean(),
+    ]);
+
+    const itemIds = Array.from(new Set(storedRecords.map((r) => String(r.itemId))));
+    const items = await Item.find({ _id: { $in: itemIds } })
+      .select({ _id: 1, title: 1, source: 1, url: 1, isPrivate: 1 })
+      .lean();
+    const itemMap = new Map(items.map((i) => [String(i._id), i]));
+
+    res.json({
+      brief: {
+        id: String(brief._id),
+        clusterId: String(brief.clusterId),
+        clusterTitle: cluster?.title ?? 'Untitled Cluster',
+        clusterScore: cluster?.score ?? 0,
+        dossierHash: brief.dossierHash,
+        analysis: brief.analysis,
+        verdict: brief.verdict,
+        verdictReason: brief.verdictReason,
+        downgradedFromProceed: Boolean(brief.downgradedFromProceed),
+        status: brief.status,
+        errorCode: brief.errorCode ?? null,
+        errorMessage: brief.errorMessage ?? null,
+        attempts: brief.attempts ?? 0,
+        promptVersions: brief.promptVersions,
+        model: brief.model ?? null,
+        rawInput: brief.rawInput ?? null,
+        rawOutput: brief.rawOutput ?? null,
+        createdAt: brief.createdAt.toISOString(),
+        updatedAt: brief.updatedAt.toISOString(),
+      },
+      storedRecords: storedRecords.map((r) => {
+        const parent = itemMap.get(String(r.itemId));
+        return {
+          id: String(r._id),
+          authorLabel: r.authorLabel,
+          authorHandle: r.authorHandle,
+          evidenceVoice: r.evidenceVoice,
+          painStatement: r.painStatement,
+          verbatimQuote: r.verbatimQuote,
+          painIntensity: r.painIntensity,
+          paySignal: r.paySignal,
+          solutionStatus: r.solutionStatus,
+          solvedBy: r.solvedBy,
+          solvedByIsAnnouncedProduct: Boolean(r.solvedByIsAnnouncedProduct),
+          source: parent?.source ?? 'unknown',
+          itemTitle: parent?.title ?? '',
+          itemUrl: parent?.url ?? '#',
+        };
+      }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+brainRouter.get('/kill-log', async (_req, res, next) => {
+  try {
+    const entries = await KillLog.find().sort({ createdAt: -1 }).limit(100).lean();
+    res.json({
+      killLog: entries.map((e) => ({
+        id: String(e._id),
+        briefId: String(e.briefId),
+        clusterId: String(e.clusterId),
+        conceptOneLiner: e.conceptOneLiner,
+        reason: e.reason,
+        tags: e.tags,
+        createdAt: e.createdAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+brainRouter.get('/runs', async (_req, res, next) => {
+  try {
+    const runs = await BrainRun.find().sort({ createdAt: -1 }).limit(50).lean();
+    res.json({
+      runs: runs.map((r) => ({
+        id: String(r._id),
+        type: r.type,
+        clusterId: String(r.clusterId),
+        promptVersion: r.promptVersion,
+        model: r.model,
+        inputHash: r.inputHash,
+        dossierHash: r.dossierHash,
+        status: r.status,
+        tokensIn: r.tokensIn,
+        tokensOut: r.tokensOut,
+        errorCode: r.errorCode,
+        error: r.error,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});

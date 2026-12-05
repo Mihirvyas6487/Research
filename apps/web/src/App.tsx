@@ -1,6 +1,8 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { BrainPage } from './pages/BrainPage';
+import { BriefDetailPage } from './pages/BriefDetailPage';
 import { ClustersPage } from './pages/ClustersPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExplorePage } from './pages/ExplorePage';
@@ -45,6 +47,8 @@ export function App() {
             <Route index element={<DashboardPage />} />
             <Route path="explore" element={<ExplorePage />} />
             <Route path="clusters" element={<ClustersPage />} />
+            <Route path="brain" element={<BrainPage />} />
+            <Route path="brain/:id" element={<BriefDetailPage />} />
             <Route path="problem-log" element={<ProblemLogPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="sources" element={<SourcesPage />} />

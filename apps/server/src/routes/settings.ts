@@ -51,9 +51,21 @@ settingsRouter.patch('/', validateBody(UpdateSettingsSchema), async (req: Authen
         if (v !== undefined) setOps[`llmModels.${k}`] = v;
       }
     }
-    if (body.promptVersions?.extraction !== undefined) {
-      setOps['promptVersions.extraction'] = body.promptVersions.extraction;
+    if (body.promptVersions) {
+      for (const [k, v] of Object.entries(body.promptVersions)) {
+        if (v !== undefined) setOps[`promptVersions.${k}`] = v;
+      }
     }
+    if (body.brainEligibility) {
+      for (const [k, v] of Object.entries(body.brainEligibility)) {
+        if (v !== undefined) setOps[`brainEligibility.${k}`] = v;
+      }
+    }
+    if (body.brainNightlyTopK !== undefined) setOps.brainNightlyTopK = body.brainNightlyTopK;
+    if (body.brainNightlyEnabled !== undefined) {
+      setOps.brainNightlyEnabled = body.brainNightlyEnabled;
+    }
+    if (body.brainReserveRpd !== undefined) setOps.brainReserveRpd = body.brainReserveRpd;
     if (body.geminiLimits !== undefined) setOps.geminiLimits = body.geminiLimits;
     if (body.retentionDays !== undefined) setOps.retentionDays = body.retentionDays;
 

@@ -1,3 +1,4 @@
+import { Cluster, Settings } from '@painradar/db';
 import { Queue, Worker } from 'bullmq';
 import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
@@ -14,6 +15,9 @@ export {
   requireLlmModel,
 } from './llm/gateway.js';
 export { processExtractJob } from './jobs/extractJob.js';
+export { processBrainJob } from './jobs/brainJob.js';
+export { runFilterAudit } from './jobs/filterAuditJob.js';
+export { buildClusterDossier } from './brain/dossier.js';
 export {
   verifyV2Quote,
   verifyV2QuoteWithDetails,
@@ -29,6 +33,7 @@ import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
 import { StackExchangeConnector } from './connectors/stackexchange.js';
 import type { Connector } from './connectors/types.js';
+import { processBrainJob, type BrainJobPayload } from './jobs/brainJob.js';
 import { processClusterJob } from './jobs/clusterJob.js';
 import { processDigestJob } from './jobs/digestJob.js';
 import { processExtractJob, type ExtractJobPayload } from './jobs/extractJob.js';
@@ -73,6 +78,7 @@ export async function startWorker(options?: {
   const notifyQueue = new Queue('notify', { connection: redis });
   const digestQueue = new Queue('digest', { connection: redis });
   const retentionQueue = new Queue('retention', { connection: redis });
+  const brainQueue = new Queue('brain', { connection: redis });
   const gateway = new GeminiGateway({ redis, extractQueue });
   await gateway.syncQueuePauseState();
 
@@ -136,10 +142,39 @@ export async function startWorker(options?: {
     'retention',
     async (job) => {
       if (job.name === 'retry-failed-extractions') {
-        await processRetryFailedJob({ extractQueue, logger });
+        await processRetryFailedJob({ extractQueue, brainQueue, logger });
+        return;
+      }
+      if (job.name === 'nightly-brain') {
+        const settings = await Settings.findOne({ singletonKey: 'global' }).lean();
+        if (!settings?.brainNightlyEnabled) {
+          logger.info('Nightly brain job skipped (brainNightlyEnabled=false)');
+          return;
+        }
+        const topK = settings.brainNightlyTopK ?? 5;
+        const clusters = await Cluster.find().sort({ score: -1 }).limit(50).lean();
+        let queued = 0;
+        for (const c of clusters) {
+          if (queued >= topK) break;
+          await brainQueue.add(
+            'analyze-cluster',
+            { clusterId: String(c._id) },
+            { jobId: `nightly-brain-${String(c._id)}-${new Date().toISOString().slice(0, 10)}` },
+          );
+          queued += 1;
+        }
+        logger.info({ queued }, 'Nightly brain analysis jobs enqueued');
         return;
       }
       await processRetentionJob(logger);
+    },
+    { connection: redis, concurrency: 1 },
+  );
+
+  const brainWorker = new Worker<BrainJobPayload>(
+    'brain',
+    async (job) => {
+      await processBrainJob(job.data, { gateway, extractQueue, brainQueue, logger });
     },
     { connection: redis, concurrency: 1 },
   );
@@ -160,6 +195,12 @@ export async function startWorker(options?: {
     'retry-failed-extractions',
     {},
     { repeat: { pattern: '0 4 * * *' }, jobId: 'retry-failed-extractions' },
+  );
+
+  await retentionQueue.add(
+    'nightly-brain',
+    {},
+    { repeat: { pattern: '0 5 * * *' }, jobId: 'nightly-brain' },
   );
 
   await digestQueue.add(
@@ -206,6 +247,7 @@ export async function startWorker(options?: {
     await notifyWorker.close();
     await digestWorker.close();
     await retentionWorker.close();
+    await brainWorker.close();
     await fetchQueue.close();
     await filterQueue.close();
     await extractQueue.close();
@@ -213,6 +255,7 @@ export async function startWorker(options?: {
     await notifyQueue.close();
     await digestQueue.close();
     await retentionQueue.close();
+    await brainQueue.close();
     await redis.quit();
     if (!options?.skipMongoConnect) {
       await mongoose.disconnect();

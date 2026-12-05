@@ -34,7 +34,25 @@ export interface ISettings extends Document {
   };
   promptVersions: {
     extraction: string;
+    analysis: string;
   };
+  brainEligibility: {
+    minDistinctNonBuilderAuthors: number;
+    minDistinctItems: number;
+    minRecords: number;
+  };
+  brainNightlyTopK: number;
+  brainNightlyEnabled: boolean;
+  brainReserveRpd: number;
+  filterAuditLastResult?: {
+    sampledCount: number;
+    extractedCount: number;
+    itemsYieldingRecords: number;
+    totalRecordsExtracted: number;
+    skippedPrivate: number;
+    failedCount: number;
+    ranAt: string;
+  } | null;
   geminiLimits: Record<
     string,
     {
@@ -96,7 +114,17 @@ const SettingsSchema = new Schema<ISettings>(
     },
     promptVersions: {
       extraction: { type: String, default: 'v2.1' },
+      analysis: { type: String, default: 'v2' },
     },
+    brainEligibility: {
+      minDistinctNonBuilderAuthors: { type: Number, default: 3 },
+      minDistinctItems: { type: Number, default: 2 },
+      minRecords: { type: Number, default: 5 },
+    },
+    brainNightlyTopK: { type: Number, default: 5 },
+    brainNightlyEnabled: { type: Boolean, default: false },
+    brainReserveRpd: { type: Number, default: 5 },
+    filterAuditLastResult: { type: Schema.Types.Mixed, default: null },
     geminiLimits: {
       type: Schema.Types.Mixed,
       default: {

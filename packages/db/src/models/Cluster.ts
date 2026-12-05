@@ -16,6 +16,10 @@ export interface ICluster {
   manualOverrides?: {
     titleLocked?: boolean;
   };
+  dossierHash?: string | null;
+  eligibility?: 'eligible' | 'insufficient_evidence' | null;
+  eligibilityReason?: string | null;
+  lastBrainRunAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -42,6 +46,15 @@ const ClusterSchema = new Schema<ICluster>(
     manualOverrides: {
       titleLocked: { type: Boolean, default: false },
     },
+    dossierHash: { type: String, default: null },
+    eligibility: {
+      type: String,
+      enum: ['eligible', 'insufficient_evidence', null],
+      default: null,
+      index: true,
+    },
+    eligibilityReason: { type: String, default: null },
+    lastBrainRunAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

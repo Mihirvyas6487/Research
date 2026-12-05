@@ -1,4 +1,4 @@
-import { Item } from '@painradar/db';
+import { Item, OpportunityBrief } from '@painradar/db';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 
@@ -6,9 +6,15 @@ const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
 export async function processRetryFailedJob(deps: {
   extractQueue: Queue;
+  brainQueue?: Queue;
   logger: Logger;
   now?: Date;
-}): Promise<{ requeued: number; markedPermanent: number }> {
+}): Promise<{
+  requeued: number;
+  markedPermanent: number;
+  brainRequeued: number;
+  brainMarkedPermanent: number;
+}> {
   const now = deps.now ?? new Date();
   const cutoff = new Date(now.getTime() - THREE_DAYS_MS);
 
@@ -39,9 +45,32 @@ export async function processRetryFailedJob(deps: {
     requeued += 1;
   }
 
+  let brainRequeued = 0;
+  let brainMarkedPermanent = 0;
+
+  if (deps.brainQueue) {
+    const failedBriefs = await OpportunityBrief.find({ status: 'failed_retryable' });
+    for (const brief of failedBriefs) {
+      const failedSince = brief.firstFailedAt ?? brief.lastAttemptAt ?? brief.updatedAt ?? now;
+      if (failedSince.getTime() < cutoff.getTime()) {
+        brief.status = 'failed_permanent';
+        await brief.save();
+        brainMarkedPermanent += 1;
+        continue;
+      }
+
+      await deps.brainQueue.add(
+        'retry-failed-brain',
+        { clusterId: String(brief.clusterId) },
+        { jobId: `retry-brain-${String(brief.clusterId)}-${now.toISOString().slice(0, 10)}` },
+      );
+      brainRequeued += 1;
+    }
+  }
+
   deps.logger.info(
-    { requeued, markedPermanent },
-    'Nightly failed_retryable extraction sweep complete',
+    { requeued, markedPermanent, brainRequeued, brainMarkedPermanent },
+    'Nightly failed_retryable sweep complete',
   );
-  return { requeued, markedPermanent };
+  return { requeued, markedPermanent, brainRequeued, brainMarkedPermanent };
 }

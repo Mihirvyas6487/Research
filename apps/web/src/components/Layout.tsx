@@ -5,6 +5,7 @@ import { en } from '@painradar/shared';
 import { apiFetch } from '../api/client';
 import {
   Bell,
+  Brain,
   Compass,
   Database,
   FlaskConical,
@@ -27,6 +28,7 @@ const navItems = [
   { to: '/', label: en.nav.dashboard, icon: LayoutDashboard },
   { to: '/explore', label: en.nav.explore, icon: Compass },
   { to: '/clusters', label: en.nav.clusters, icon: Layers },
+  { to: '/brain', label: 'Brain', icon: Brain },
   { to: '/problem-log', label: en.nav.problemLog, icon: Kanban },
   { to: '/notifications', label: en.nav.notifications, icon: Bell },
   { to: '/sources', label: en.nav.sources, icon: Database },

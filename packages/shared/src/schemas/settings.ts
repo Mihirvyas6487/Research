@@ -44,8 +44,19 @@ export const UpdateSettingsSchema = z.object({
   promptVersions: z
     .object({
       extraction: z.enum(['v2', 'v2.1']).optional(),
+      analysis: z.enum(['v2']).optional(),
     })
     .optional(),
+  brainEligibility: z
+    .object({
+      minDistinctNonBuilderAuthors: z.coerce.number().int().min(1).max(50).optional(),
+      minDistinctItems: z.coerce.number().int().min(1).max(50).optional(),
+      minRecords: z.coerce.number().int().min(1).max(100).optional(),
+    })
+    .optional(),
+  brainNightlyTopK: z.coerce.number().int().min(1).max(50).optional(),
+  brainNightlyEnabled: z.boolean().optional(),
+  brainReserveRpd: z.coerce.number().int().min(0).max(500).optional(),
   geminiLimits: z.record(GeminiModelLimitSchema).optional(),
   retentionDays: z.coerce.number().int().min(7).max(3650).optional(),
 });
@@ -84,7 +95,25 @@ export interface SettingsDto {
   };
   promptVersions?: {
     extraction: string;
+    analysis?: string;
   };
+  brainEligibility?: {
+    minDistinctNonBuilderAuthors: number;
+    minDistinctItems: number;
+    minRecords: number;
+  };
+  brainNightlyTopK?: number;
+  brainNightlyEnabled?: boolean;
+  brainReserveRpd?: number;
+  filterAuditLastResult?: {
+    sampledCount: number;
+    extractedCount: number;
+    itemsYieldingRecords: number;
+    totalRecordsExtracted: number;
+    skippedPrivate: number;
+    failedCount: number;
+    ranAt: string;
+  } | null;
   geminiLimits: Record<string, GeminiModelLimit>;
   retentionDays: number;
 }

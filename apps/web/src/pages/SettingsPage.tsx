@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LlmUsageSummaryDto, SettingsDto } from '@painradar/shared';
+import type {
+  FilterAuditResultDto,
+  LlmUsageSummaryDto,
+  SettingsDto,
+} from '@painradar/shared';
 import { Bell, Send, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 
@@ -13,6 +17,22 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
     outputArray[i] = rawData.charCodeAt(i);
   }
   return outputArray;
+}
+
+function FilterAuditResultBox({ result }: { result: FilterAuditResultDto }) {
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-xs space-y-1">
+      <div className="font-semibold text-slate-700 dark:text-slate-300">
+        Latest Filter Audit ({new Date(result.ranAt).toLocaleString()})
+      </div>
+      <div className="text-slate-600 dark:text-slate-400">
+        Sampled: <strong>{result.sampledCount}</strong> · Extracted:{' '}
+        <strong>{result.extractedCount}</strong> · Yielding records:{' '}
+        <strong>{result.itemsYieldingRecords}</strong> ({result.totalRecordsExtracted} records) ·
+        Skipped private: {result.skippedPrivate} · Failed: {result.failedCount}
+      </div>
+    </div>
+  );
 }
 
 export function SettingsPage() {
@@ -35,8 +55,14 @@ export function SettingsPage() {
   const [maxOutputTokens, setMaxOutputTokens] = useState(1200);
   const [llmTier, setLlmTier] = useState<'free' | 'paid'>('free');
   const [extractionModel, setExtractionModel] = useState('');
+  const [analysisModel, setAnalysisModel] = useState('');
   const [comparisonModel, setComparisonModel] = useState('');
   const [extractionPromptVersion, setExtractionPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
+  const [minNonBuilderAuthors, setMinNonBuilderAuthors] = useState(3);
+  const [minDistinctItems, setMinDistinctItems] = useState(2);
+  const [minRecords, setMinRecords] = useState(5);
+  const [brainNightlyTopK, setBrainNightlyTopK] = useState(5);
+  const [brainNightlyEnabled, setBrainNightlyEnabled] = useState(false);
   const [geminiRpm, setGeminiRpm] = useState(2);
   const [geminiTpm, setGeminiTpm] = useState(32000);
   const [geminiRpd, setGeminiRpd] = useState(20);
@@ -136,10 +162,16 @@ export function SettingsPage() {
     setMaxOutputTokens(s.budgetCaps.maxOutputTokens);
     setLlmTier(s.llmTier ?? 'free');
     setExtractionModel(s.llmModels?.extraction ?? '');
+    setAnalysisModel(s.llmModels?.analysis ?? '');
     setComparisonModel(s.llmModels?.comparison ?? '');
     setExtractionPromptVersion(
       s.promptVersions?.extraction === 'v2' ? 'v2' : 'v2.1',
     );
+    setMinNonBuilderAuthors(s.brainEligibility?.minDistinctNonBuilderAuthors ?? 3);
+    setMinDistinctItems(s.brainEligibility?.minDistinctItems ?? 2);
+    setMinRecords(s.brainEligibility?.minRecords ?? 5);
+    setBrainNightlyTopK(s.brainNightlyTopK ?? 5);
+    setBrainNightlyEnabled(Boolean(s.brainNightlyEnabled));
     const modelKey = s.llmModels?.extraction?.trim() || 'default';
     const lim = s.geminiLimits?.[modelKey] ?? s.geminiLimits?.default;
     if (lim) {
@@ -162,11 +194,19 @@ export function SettingsPage() {
           llmTier,
           llmModels: {
             extraction: extractionModel.trim(),
+            analysis: analysisModel.trim(),
             comparison: comparisonModel.trim(),
           },
           promptVersions: {
             extraction: extractionPromptVersion,
           },
+          brainEligibility: {
+            minDistinctNonBuilderAuthors: minNonBuilderAuthors,
+            minDistinctItems,
+            minRecords,
+          },
+          brainNightlyTopK,
+          brainNightlyEnabled,
           geminiLimits: {
             [modelKey]: {
               rpm: geminiRpm,
@@ -333,6 +373,18 @@ export function SettingsPage() {
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">
+              Analysis Model (defaults to extraction model if blank)
+            </label>
+            <input
+              type="text"
+              value={analysisModel}
+              onChange={(e) => setAnalysisModel(e.target.value)}
+              placeholder="Same as extraction model if blank"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
               Comparison Model (optional for compare:models)
             </label>
             <input
@@ -377,6 +429,62 @@ export function SettingsPage() {
             />
           </div>
         </div>
+
+        <div className="grid gap-4 sm:grid-cols-4 border-t border-slate-200 dark:border-slate-800 pt-4">
+          <div>
+            <label className="block text-xs font-medium mb-1">Min Non-Builder Authors</label>
+            <input
+              type="number"
+              min={1}
+              value={minNonBuilderAuthors}
+              onChange={(e) => setMinNonBuilderAuthors(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Min Distinct Items</label>
+            <input
+              type="number"
+              min={1}
+              value={minDistinctItems}
+              onChange={(e) => setMinDistinctItems(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Min Records</label>
+            <input
+              type="number"
+              min={1}
+              value={minRecords}
+              onChange={(e) => setMinRecords(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Brain Nightly Top-K</label>
+            <input
+              type="number"
+              min={1}
+              value={brainNightlyTopK}
+              onChange={(e) => setBrainNightlyTopK(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={brainNightlyEnabled}
+            onChange={(e) => setBrainNightlyEnabled(e.target.checked)}
+          />
+          Enable nightly Brain analysis cron (top-K eligible clusters)
+        </label>
+
+        {settingsQuery.data?.settings?.filterAuditLastResult && (
+          <FilterAuditResultBox result={settingsQuery.data.settings.filterAuditLastResult} />
+        )}
 
         <div>
           <label className="block text-xs font-medium mb-1">Signal Phrases (one per line)</label>
