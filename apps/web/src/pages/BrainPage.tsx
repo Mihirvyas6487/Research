@@ -295,7 +295,7 @@ export function BrainPage() {
                       to={`/brain/${b.id}`}
                       className="text-indigo-600 dark:text-indigo-400 hover:underline"
                     >
-                      {b.clusterTitle}
+                      {b.briefTitle || b.clusterTitle}
                     </Link>
                     {b.isDryRun && b.ineligibilityReason && (
                       <div className="mt-1 rounded bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-[11px] text-amber-800 dark:text-amber-300">

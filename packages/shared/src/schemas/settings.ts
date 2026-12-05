@@ -44,7 +44,7 @@ export const UpdateSettingsSchema = z.object({
   promptVersions: z
     .object({
       extraction: z.enum(['v2', 'v2.1']).optional(),
-      analysis: z.enum(['v2']).optional(),
+      analysis: z.enum(['v2', 'v2.1']).optional(),
     })
     .optional(),
   brainEligibility: z

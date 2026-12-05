@@ -97,6 +97,32 @@ export const ANALYSIS_V2_RESPONSE_SCHEMA: Record<string, unknown> = {
   ],
 };
 
+export const ANALYSIS_V2_1_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: 'OBJECT',
+  properties: {
+    cluster_label: { type: 'STRING' },
+    ...(ANALYSIS_V2_RESPONSE_SCHEMA.properties as Record<string, unknown>),
+    sub_problems: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          label: { type: 'STRING' },
+          record_ids: { type: 'ARRAY', items: { type: 'STRING' } },
+        },
+        required: ['label', 'record_ids'],
+      },
+    },
+    cluster_coherence: { type: 'STRING', enum: ['coherent', 'mixed', 'incoherent'] },
+  },
+  required: [
+    'cluster_label',
+    ...(ANALYSIS_V2_RESPONSE_SCHEMA.required as string[]),
+    'sub_problems',
+    'cluster_coherence',
+  ],
+};
+
 function stripJsonFences(raw: string): string {
   return raw
     .trim()
@@ -106,11 +132,27 @@ function stripJsonFences(raw: string): string {
     .trim();
 }
 
+function stripRecordIdsFromText(text: string, idsToRemove: Set<string>): string {
+  let out = text;
+  for (const id of idsToRemove) {
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\b${escaped}\\b`, 'g'), '');
+  }
+  return out
+    .replace(/\(\s*,*\s*\)/g, '')
+    .replace(/,\s*,+/g, ',')
+    .replace(/\[\s*,*\s*\]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .trim();
+}
+
 export function validateAndFilterAnalysisClaims(
   rawText: string,
   validRecordIds: Set<string>,
 ): {
   valid: boolean;
+  allProductFeedbackOnly?: boolean;
   analysis: AnalysisV2 | null;
   rejectedClaims: Array<{ claim: string; reason: string }>;
   errorSummary: string;
@@ -139,35 +181,88 @@ export function validateAndFilterAnalysisClaims(
     };
   }
 
+  const filterIds = (ids: string[]) => ids.filter((id) => validRecordIds.has(id));
+  const cleanedProductFeedback = parsed.data.product_feedback.map((p) => ({
+    ...p,
+    record_ids: filterIds(p.record_ids),
+  }));
+  const productFeedbackIds = new Set(
+    cleanedProductFeedback.flatMap((p) => p.record_ids),
+  );
+
   const rejectedClaims: Array<{ claim: string; reason: string }> = [];
   const keptClaims: AnalysisV2['claims'] = [];
 
   for (const c of parsed.data.claims) {
-    const validIds = c.record_ids.filter((id) => validRecordIds.has(id));
+    const validNonPfIds = c.record_ids.filter(
+      (id) => validRecordIds.has(id) && !productFeedbackIds.has(id),
+    );
     const invalidIds = c.record_ids.filter((id) => !validRecordIds.has(id));
-    if (invalidIds.length > 0 || validIds.length === 0) {
+    const pfIds = c.record_ids.filter((id) => productFeedbackIds.has(id));
+
+    if (validNonPfIds.length === 0) {
+      const reasons: string[] = [];
+      if (invalidIds.length > 0) reasons.push(`Unknown record_ids: ${invalidIds.join(', ')}`);
+      if (pfIds.length > 0) reasons.push(`Product-feedback record_ids excluded: ${pfIds.join(', ')}`);
       rejectedClaims.push({
         claim: c.claim,
-        reason: `Unknown record_ids: ${invalidIds.join(', ') || 'none'}`,
+        reason: reasons.join('; ') || 'No valid non-product-feedback record_ids',
       });
     } else {
-      keptClaims.push({ claim: c.claim, record_ids: validIds });
+      keptClaims.push({ claim: c.claim, record_ids: validNonPfIds });
     }
   }
 
+  const cleanedFreq = stripRecordIdsFromText(
+    parsed.data.frequency_and_severity,
+    productFeedbackIds,
+  );
+
+  const allRecordsAreProductFeedback =
+    validRecordIds.size > 0 && productFeedbackIds.size === validRecordIds.size;
+
   if (keptClaims.length === 0) {
+    if (allRecordsAreProductFeedback) {
+      return {
+        valid: true,
+        allProductFeedbackOnly: true,
+        analysis: {
+          ...parsed.data,
+          frequency_and_severity:
+            cleanedFreq || 'Only product-feedback records are present in this cluster.',
+          claims: [],
+          alternatives_in_evidence: parsed.data.alternatives_in_evidence.map((a) => ({
+            ...a,
+            record_ids: filterIds(a.record_ids),
+          })),
+          disconfirming_evidence: parsed.data.disconfirming_evidence.map((d) => ({
+            ...d,
+            record_ids: filterIds(d.record_ids),
+          })),
+          product_feedback: cleanedProductFeedback,
+          sub_problems: (parsed.data.sub_problems ?? []).map((sp) => ({
+            ...sp,
+            record_ids: filterIds(sp.record_ids),
+          })),
+          verdict: 'hold',
+          verdict_reason: 'only product-feedback evidence',
+        },
+        rejectedClaims,
+        errorSummary: '',
+      };
+    }
+
     return {
       valid: false,
       analysis: null,
       rejectedClaims,
-      errorSummary: 'No claims with valid dossier record_ids remained after validation.',
+      errorSummary: 'No claims with valid non-product-feedback dossier record_ids remained after validation.',
     };
   }
 
-  const filterIds = (ids: string[]) => ids.filter((id) => validRecordIds.has(id));
-
   const cleaned: AnalysisV2 = {
     ...parsed.data,
+    frequency_and_severity: cleanedFreq || parsed.data.frequency_and_severity,
     claims: keptClaims,
     alternatives_in_evidence: parsed.data.alternatives_in_evidence.map((a) => ({
       ...a,
@@ -177,14 +272,16 @@ export function validateAndFilterAnalysisClaims(
       ...d,
       record_ids: filterIds(d.record_ids),
     })),
-    product_feedback: parsed.data.product_feedback.map((p) => ({
-      ...p,
-      record_ids: filterIds(p.record_ids),
+    product_feedback: cleanedProductFeedback,
+    sub_problems: (parsed.data.sub_problems ?? []).map((sp) => ({
+      ...sp,
+      record_ids: filterIds(sp.record_ids),
     })),
   };
 
   return {
     valid: true,
+    allProductFeedbackOnly: false,
     analysis: cleaned,
     rejectedClaims,
     errorSummary: '',
@@ -304,8 +401,10 @@ export async function processBrainJob(
     return { status: 'insufficient_evidence' };
   }
 
-  const promptVersion = settings?.promptVersions?.analysis?.trim() || 'v2';
+  const promptVersion = settings?.promptVersions?.analysis?.trim() || 'v2.1';
   const prompt = loadPrompt('analysis', promptVersion);
+  const responseSchema =
+    prompt.version === 'v2.1' ? ANALYSIS_V2_1_RESPONSE_SCHEMA : ANALYSIS_V2_RESPONSE_SCHEMA;
 
   const existingBrief = await OpportunityBrief.findOne({
     clusterId: payload.clusterId,
@@ -346,7 +445,7 @@ export async function processBrainJob(
       promptVersion: prompt.version,
       promptContentHash: prompt.contentHash,
       responseSchemaVersion: ANALYSIS_SCHEMA_VERSION,
-      responseSchema: ANALYSIS_V2_RESPONSE_SCHEMA,
+      responseSchema,
       temperature: 0.2,
       maxOutputTokens: 2048,
       isPrivate: built.dossier.hasPrivateSource,
@@ -371,7 +470,7 @@ export async function processBrainJob(
         promptVersion: prompt.version,
         promptContentHash: prompt.contentHash,
         responseSchemaVersion: ANALYSIS_SCHEMA_VERSION,
-        responseSchema: ANALYSIS_V2_RESPONSE_SCHEMA,
+        responseSchema,
         temperature: 0.2,
         maxOutputTokens: 2048,
         isPrivate: built.dossier.hasPrivateSource,

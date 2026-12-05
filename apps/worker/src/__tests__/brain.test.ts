@@ -1,6 +1,10 @@
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnalysisV2 } from '@painradar/shared';
+import {
+  ANALYSIS_SCHEMA_VERSION,
+  truncateAtWordBoundary,
+  type AnalysisV2,
+} from '@painradar/shared';
 import type { Queue } from 'bullmq';
 import type { GeminiGateway } from '../llm/gateway.js';
 
@@ -78,6 +82,7 @@ import {
   validateAndFilterAnalysisClaims,
 } from '../jobs/brainJob.js';
 import { GatewayHttpError } from '../llm/gateway.js';
+import { loadPrompt } from '../llm/promptRegistry.js';
 
 function makeEligibleFixture() {
   mockClusterDoc = {
@@ -571,5 +576,96 @@ describe('Phase 2 Brain: Dossier, Eligibility, Analysis, Validation & Gate', () 
     expect(savedBriefs[0]?.ineligibilityReason).toContain('recordCount 2 < 5');
     expect(createdKillLogs).toHaveLength(0);
     expect(updatedClusters).toHaveLength(0);
+  });
+
+  it('strips product_feedback IDs from claims and frequency_and_severity, and returns hold when all records are product feedback', async () => {
+    // Mixed case: 1 real pain record (rec-1) + 1 product_feedback record (rec-2)
+    const mixedRaw = JSON.stringify({
+      cluster_label: 'Stripe reconciliation pain',
+      problem_as_job_to_be_done: 'When reconciling payouts, I want automation, so I save time.',
+      segment: 'Founders',
+      frequency_and_severity: 'Weekly pain (rec-1, rec-2).',
+      alternatives_in_evidence: [],
+      disconfirming_evidence: [],
+      product_feedback: [{ point: 'Landing page unclear', record_ids: ['rec-2'] }],
+      sub_problems: [{ label: 'CSV matching', record_ids: ['rec-1'] }],
+      cluster_coherence: 'coherent',
+      gap_hypothesis: 'Hypothesis',
+      evidence_strength: 'weak',
+      claims: [
+        { claim: 'Manual CSV matching', record_ids: ['rec-1', 'rec-2'] },
+        { claim: 'Only PF claim', record_ids: ['rec-2'] },
+      ],
+      missing_evidence: [],
+      verdict: 'hold',
+      verdict_reason: 'Too few records.',
+    });
+
+    const mixedVal = validateAndFilterAnalysisClaims(mixedRaw, new Set(['rec-1', 'rec-2']));
+    expect(mixedVal.valid).toBe(true);
+    expect(mixedVal.analysis?.claims).toEqual([
+      { claim: 'Manual CSV matching', record_ids: ['rec-1'] },
+    ]);
+    expect(mixedVal.analysis?.frequency_and_severity).not.toContain('rec-2');
+
+    // Slack 2-record case: both records are product_feedback
+    mockPainRecords = mockPainRecords.slice(0, 2);
+    const slackAllPfJson = JSON.stringify({
+      cluster_label: 'Slack replacement feedback',
+      problem_as_job_to_be_done: 'When evaluating alternatives, I want privacy info, so I can trust it.',
+      segment: 'Slack users',
+      frequency_and_severity: '2 records (rec-1, rec-2).',
+      alternatives_in_evidence: [],
+      disconfirming_evidence: [],
+      product_feedback: [
+        { point: 'Privacy concern', record_ids: ['rec-1'] },
+        { point: 'Unclear landing page', record_ids: ['rec-2'] },
+      ],
+      sub_problems: [],
+      cluster_coherence: 'coherent',
+      gap_hypothesis: 'Hypothesis',
+      evidence_strength: 'weak',
+      claims: [{ claim: 'Feedback claim', record_ids: ['rec-1', 'rec-2'] }],
+      missing_evidence: [],
+      verdict: 'hold',
+      verdict_reason: 'Product feedback only.',
+    });
+
+    const generateJson = vi.fn().mockResolvedValueOnce({
+      text: slackAllPfJson,
+      inputTokens: 100,
+      outputTokens: 80,
+      estimatedCost: 0,
+      cached: false,
+      model: 'gemini-3.5-flash-lite',
+      promptVersion: 'v2.1',
+    });
+
+    const res = await processBrainJob(
+      { clusterId: 'cluster-1', dryRun: true },
+      { gateway: { generateJson, getDailyUsage: vi.fn(async () => ({ requests: 0 })) } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.status).toBe('completed');
+    expect(res.verdict).toBe('hold');
+    expect(savedBriefs[0]?.status).toBe('dry_run');
+    expect(savedBriefs[0]?.verdictReason).toBe('only product-feedback evidence');
+    expect(savedBriefs[0]?.errorCode).toBeNull();
+  });
+
+  it('loads analysis.v2.1 prompt with new fields/rules, bumps ANALYSIS_SCHEMA_VERSION, and truncates fallback titles at word boundary', () => {
+    expect(ANALYSIS_SCHEMA_VERSION).toBe('v2.1');
+    const p = loadPrompt('analysis', 'v2.1');
+    expect(p.content).toContain('cluster_label');
+    expect(p.content).toContain('sub_problems');
+    expect(p.content).toContain('cluster_coherence');
+    expect(p.content).toContain('analogy or reference point');
+
+    const longPain =
+      'Managing context across multiple parallel AI agent sessions and repositories is frustrating';
+    const truncated = truncateAtWordBoundary(longPain, 45);
+    expect(truncated.endsWith('...')).toBe(true);
+    expect(truncated.length).toBeLessThanOrEqual(48);
+    expect(truncated).toBe('Managing context across multiple parallel AI...');
   });
 });

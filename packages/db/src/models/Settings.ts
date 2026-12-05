@@ -114,7 +114,7 @@ const SettingsSchema = new Schema<ISettings>(
     },
     promptVersions: {
       extraction: { type: String, default: 'v2.1' },
-      analysis: { type: String, default: 'v2' },
+      analysis: { type: String, default: 'v2.1' },
     },
     brainEligibility: {
       minDistinctNonBuilderAuthors: { type: Number, default: 3 },

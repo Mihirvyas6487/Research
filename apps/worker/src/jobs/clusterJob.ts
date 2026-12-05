@@ -1,5 +1,5 @@
 import { Cluster, Item, PainRecord, Settings } from '@painradar/db';
-import { computeClusterScore, type ClusterScoreWeights } from '@painradar/shared';
+import { computeClusterScore, truncateAtWordBoundary, type ClusterScoreWeights } from '@painradar/shared';
 import type { Logger } from 'pino';
 import { cosineSimilarity, tokenizeToVector } from '../clustering/similarity.js';
 
@@ -12,7 +12,9 @@ const DEFAULT_WEIGHTS: ClusterScoreWeights = {
 };
 
 function generateClusterLabel(problems: string[]): { title: string; summary: string } {
-  const fallbackTitle = problems[0]?.slice(0, 80) || 'Recurring Pain Point';
+  const fallbackTitle = problems[0]
+    ? truncateAtWordBoundary(problems[0], 80)
+    : 'Recurring Pain Point';
   const fallbackSummary =
     problems.length === 1
       ? problems[0] || ''
@@ -135,7 +137,7 @@ export async function processClusterJob(deps: {
       bestBucket.dirty = true;
     } else {
       const created = await Cluster.create({
-        title: pp.painStatement.slice(0, 80),
+        title: truncateAtWordBoundary(pp.painStatement, 80),
         summary: pp.painStatement,
         memberIds: [pp._id],
         distinctItems: 1,

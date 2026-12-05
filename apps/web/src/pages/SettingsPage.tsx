@@ -59,6 +59,7 @@ export function SettingsPage() {
   const [analysisModel, setAnalysisModel] = useState('');
   const [comparisonModel, setComparisonModel] = useState('');
   const [extractionPromptVersion, setExtractionPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
+  const [analysisPromptVersion, setAnalysisPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
   const [minNonBuilderAuthors, setMinNonBuilderAuthors] = useState(3);
   const [minDistinctItems, setMinDistinctItems] = useState(2);
   const [minRecords, setMinRecords] = useState(5);
@@ -169,6 +170,9 @@ export function SettingsPage() {
     setExtractionPromptVersion(
       s.promptVersions?.extraction === 'v2' ? 'v2' : 'v2.1',
     );
+    setAnalysisPromptVersion(
+      s.promptVersions?.analysis === 'v2' ? 'v2' : 'v2.1',
+    );
     setMinNonBuilderAuthors(s.brainEligibility?.minDistinctNonBuilderAuthors ?? 3);
     setMinDistinctItems(s.brainEligibility?.minDistinctItems ?? 2);
     setMinRecords(s.brainEligibility?.minRecords ?? 5);
@@ -201,6 +205,7 @@ export function SettingsPage() {
           },
           promptVersions: {
             extraction: extractionPromptVersion,
+            analysis: analysisPromptVersion,
           },
           brainEligibility: {
             minDistinctNonBuilderAuthors: minNonBuilderAuthors,
@@ -372,6 +377,19 @@ export function SettingsPage() {
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             >
               <option value="v2.1">v2.1 (tuned rules — recommended)</option>
+              <option value="v2">v2 (original)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Analysis Prompt Version
+            </label>
+            <select
+              value={analysisPromptVersion}
+              onChange={(e) => setAnalysisPromptVersion(e.target.value as 'v2' | 'v2.1')}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="v2.1">v2.1 (sub-problems, coherence, analogy rule)</option>
               <option value="v2">v2 (original)</option>
             </select>
           </div>

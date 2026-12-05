@@ -7,6 +7,7 @@ import {
   PainRecord,
   Settings,
 } from '@painradar/db';
+import { truncateAtWordBoundary } from '@painradar/shared';
 import { buildClusterDossier, loadPrompt } from '@painradar/worker';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
@@ -18,6 +19,14 @@ import { AppError } from '../utils/errors.js';
 
 export const brainRouter: ExpressRouter = Router();
 brainRouter.use(requireAuth);
+
+function deriveItemKind(title: string): string {
+  const lower = title.trim().toLowerCase();
+  if (lower.startsWith('show hn')) return 'show_hn';
+  if (lower.startsWith('ask hn')) return 'ask_hn';
+  if (lower.startsWith('launch hn')) return 'launch_hn';
+  return 'other';
+}
 
 brainRouter.get('/eligibility', async (_req, res, next) => {
   try {
@@ -164,9 +173,13 @@ brainRouter.get('/briefs', async (req, res, next) => {
     res.json({
       briefs: briefs.map((b) => {
         const cl = clusterMap.get(String(b.clusterId));
+        const briefTitle =
+          b.analysis?.cluster_label?.trim() ||
+          (cl?.title ? truncateAtWordBoundary(cl.title, 80) : 'Untitled Cluster');
         return {
           id: String(b._id),
           clusterId: String(b.clusterId),
+          briefTitle,
           clusterTitle: cl?.title ?? 'Untitled Cluster',
           clusterScore: cl?.score ?? 0,
           dossierHash: b.dossierHash,
@@ -221,10 +234,18 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
       .lean();
     const itemMap = new Map(items.map((i) => [String(i._id), i]));
 
+    const briefTitle =
+      brief.analysis?.cluster_label?.trim() ||
+      (storedRecords[0]?.painStatement
+        ? truncateAtWordBoundary(storedRecords[0].painStatement, 80)
+        : cluster?.title) ||
+      'Untitled Cluster';
+
     res.json({
       brief: {
         id: String(brief._id),
         clusterId: String(brief.clusterId),
+        briefTitle,
         clusterTitle: cluster?.title ?? 'Untitled Cluster',
         clusterScore: cluster?.score ?? 0,
         dossierHash: brief.dossierHash,
@@ -264,6 +285,13 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
           itemUrl: parent?.url ?? '#',
         };
       }),
+      sourceItems: items.map((i) => ({
+        id: String(i._id),
+        title: i.title,
+        source: i.source,
+        url: i.url,
+        kind: deriveItemKind(i.title),
+      })),
     });
   } catch (err) {
     next(err);

@@ -26,6 +26,13 @@ interface BriefDetailResponse {
     itemTitle: string;
     itemUrl: string;
   }>;
+  sourceItems?: Array<{
+    id: string;
+    title: string;
+    source: string;
+    url: string;
+    kind: string;
+  }>;
 }
 
 export function BriefDetailPage() {
@@ -47,7 +54,7 @@ export function BriefDetailPage() {
     return <div className="text-sm text-rose-600">Opportunity brief not found.</div>;
   }
 
-  const { brief, storedRecords } = data;
+  const { brief, storedRecords, sourceItems = [] } = data;
   const a = brief.analysis;
 
   return (
@@ -82,7 +89,7 @@ export function BriefDetailPage() {
         )}
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-            {brief.clusterTitle}
+            {brief.briefTitle || brief.clusterTitle}
           </h1>
           <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2.5 py-0.5 text-xs font-semibold uppercase text-indigo-700 dark:text-indigo-300">
             {brief.verdict ?? 'no verdict'}
@@ -90,6 +97,11 @@ export function BriefDetailPage() {
           <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs">
             {brief.status}
           </span>
+          {a?.cluster_coherence && (
+            <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs">
+              Coherence: {a.cluster_coherence}
+            </span>
+          )}
         </div>
         {brief.verdictReason && (
           <p className="text-sm text-slate-700 dark:text-slate-300">{brief.verdictReason}</p>
@@ -208,7 +220,73 @@ export function BriefDetailPage() {
               </ul>
             </section>
           )}
+
+          {a.sub_problems && a.sub_problems.length > 0 && (
+            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
+              <h2 className="text-base font-semibold">Sub-Problems</h2>
+              <ul className="space-y-2 text-sm">
+                {a.sub_problems.map((sp, idx) => (
+                  <li key={idx} className="rounded-lg bg-slate-50 dark:bg-slate-950 p-3">
+                    <div className="font-medium">{sp.label}</div>
+                    <div className="mt-1 flex flex-wrap gap-2 text-[11px] font-mono">
+                      {sp.record_ids.map((rid) => (
+                        <a
+                          key={rid}
+                          href={`#record-${rid}`}
+                          className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                        >
+                          {rid}
+                        </a>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
+            <h2 className="text-base font-semibold">Missing Evidence</h2>
+            {a.missing_evidence.length === 0 ? (
+              <p className="text-xs text-slate-500">None listed.</p>
+            ) : (
+              <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-slate-300">
+                {a.missing_evidence.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
+      )}
+
+      {sourceItems.length > 0 && (
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <h2 className="text-base font-semibold">Source Items ({sourceItems.length})</h2>
+          <ul className="space-y-2 text-xs">
+            {sourceItems.map((si) => (
+              <li
+                key={si.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-2.5"
+              >
+                <div>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">{si.title}</span>
+                  <span className="ml-2 text-slate-500">
+                    {si.source} · {si.kind}
+                  </span>
+                </div>
+                <a
+                  href={si.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Open <ExternalLink className="w-3 h-3" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
@@ -219,6 +297,7 @@ export function BriefDetailPage() {
           {storedRecords.map((r) => (
             <div
               key={r.id}
+              id={`record-${r.id}`}
               className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1"
             >
               <div className="flex items-center justify-between gap-2 text-slate-500">
