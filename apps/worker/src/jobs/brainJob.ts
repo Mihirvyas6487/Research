@@ -10,6 +10,7 @@ import {
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { buildClusterDossier, type ClusterDossier } from '../brain/dossier.js';
+import { runPhase3ForBrief, runSpeculativeConceptsDryRun } from '../brain/phase3.js';
 import {
   GatewayHttpError,
   PrivateInputRefusedError,
@@ -20,6 +21,9 @@ import { loadPrompt } from '../llm/promptRegistry.js';
 
 export interface BrainJobPayload {
   clusterId: string;
+  briefId?: string;
+  jobType?: 'analysis' | 'phase3' | 'speculative_concepts';
+  stage?: 'all' | 'concepts' | 'evidence_plan';
   force?: boolean;
   dryRun?: boolean;
 }
@@ -368,6 +372,31 @@ export async function processBrainJob(
     }
   }
 
+  if (payload.jobType === 'speculative_concepts' && payload.briefId) {
+    const specRes = await runSpeculativeConceptsDryRun(payload.briefId, {
+      gateway: deps.gateway,
+      logger: deps.logger,
+    });
+    return {
+      status: specRes.status === 'failed_retryable' ? 'failed_retryable' : 'completed',
+      briefId: payload.briefId,
+      errorCode: specRes.errorCode ?? undefined,
+    };
+  }
+
+  if (payload.jobType === 'phase3' && payload.briefId) {
+    const p3Res = await runPhase3ForBrief(payload.briefId, {
+      gateway: deps.gateway,
+      logger: deps.logger,
+      stage: payload.stage ?? 'all',
+      force: payload.force,
+    });
+    return {
+      status: p3Res.status.includes('failed') ? 'failed_retryable' : 'completed',
+      briefId: payload.briefId,
+    };
+  }
+
   const reserveRpd = settings?.brainReserveRpd ?? 5;
   if (reserveRpd > 0 && configuredModel) {
     const usage = await deps.gateway.getDailyUsage(configuredModel);
@@ -611,6 +640,21 @@ export async function processBrainJob(
         { _id: payload.clusterId },
         { $set: { lastBrainRunAt: now } },
       );
+
+      if (deps.brainQueue && (verdict === 'proceed' || verdict === 'hold')) {
+        await deps.brainQueue.add(
+          verdict === 'proceed' ? 'phase3-concepts' : 'phase3-evidence-plan',
+          {
+            clusterId: payload.clusterId,
+            briefId: String(brief._id),
+            jobType: 'phase3',
+            stage: verdict === 'proceed' ? 'concepts' : 'evidence_plan',
+          },
+          {
+            jobId: `phase3-${String(brief._id)}-${built.dossierHash}`,
+          },
+        );
+      }
     }
 
     return {

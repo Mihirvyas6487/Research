@@ -6,6 +6,7 @@ import {
   OpportunityBrief,
   PainRecord,
   Settings,
+  SpeculativeConceptRun,
 } from '@painradar/db';
 import { truncateAtWordBoundary } from '@painradar/shared';
 import { buildClusterDossier, loadPrompt } from '@painradar/worker';
@@ -190,6 +191,12 @@ brainRouter.get('/briefs', async (req, res, next) => {
           isDryRun: Boolean(b.isDryRun),
           ineligibilityReason: b.ineligibilityReason ?? null,
           status: b.status,
+          conceptsStatus: b.conceptsStatus ?? null,
+          evidencePlanStatus: b.evidencePlanStatus ?? null,
+          concepts: b.concepts ?? [],
+          evidencePlan: b.evidencePlan ?? null,
+          evidencePlanError: b.evidencePlanError ?? null,
+          phase3CallCount: b.phase3CallCount ?? 0,
           errorCode: b.errorCode ?? null,
           errorMessage: b.errorMessage ?? null,
           attempts: b.attempts ?? 0,
@@ -216,15 +223,20 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
       throw new AppError(404, 'BRIEF_NOT_FOUND', 'Opportunity brief not found');
     }
 
-    const [cluster, storedRecords] = await Promise.all([
+    const [cluster, storedRecords, speculativeRuns] = await Promise.all([
       Cluster.findById(brief.clusterId).lean(),
       PainRecord.find({
         clusterId: brief.clusterId,
         isLatest: true,
         quoteVerified: true,
         legacy: { $ne: true },
+        notRelevant: { $ne: true },
       })
         .sort({ painIntensity: -1, createdAt: -1 })
+        .lean(),
+      SpeculativeConceptRun.find({ briefId: brief._id })
+        .sort({ createdAt: -1 })
+        .limit(10)
         .lean(),
     ]);
 
@@ -256,6 +268,12 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
         isDryRun: Boolean(brief.isDryRun),
         ineligibilityReason: brief.ineligibilityReason ?? null,
         status: brief.status,
+        conceptsStatus: brief.conceptsStatus ?? null,
+        evidencePlanStatus: brief.evidencePlanStatus ?? null,
+        concepts: brief.concepts ?? [],
+        evidencePlan: brief.evidencePlan ?? null,
+        evidencePlanError: brief.evidencePlanError ?? null,
+        phase3CallCount: brief.phase3CallCount ?? 0,
         errorCode: brief.errorCode ?? null,
         errorMessage: brief.errorMessage ?? null,
         attempts: brief.attempts ?? 0,
@@ -292,7 +310,59 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
         url: i.url,
         kind: deriveItemKind(i.title),
       })),
+      speculativeRuns: speculativeRuns.map((sr) => ({
+        id: String(sr._id),
+        briefId: String(sr.briefId),
+        clusterId: String(sr.clusterId),
+        dossierHash: sr.dossierHash,
+        isSpeculative: true as const,
+        status: sr.status,
+        concepts: sr.concepts ?? [],
+        phase3CallCount: sr.phase3CallCount ?? 0,
+        errorCode: sr.errorCode ?? null,
+        errorMessage: sr.errorMessage ?? null,
+        promptVersions: sr.promptVersions,
+        model: sr.model ?? null,
+        createdAt: sr.createdAt.toISOString(),
+      })),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+brainRouter.post('/concepts/dry-run', async (req, res, next) => {
+  try {
+    const { briefId } = req.body as { briefId?: string };
+    if (!briefId || !mongoose.isValidObjectId(briefId)) {
+      throw new AppError(400, 'INVALID_ID', 'Valid briefId is required');
+    }
+
+    const brief = await OpportunityBrief.findById(briefId).lean();
+    if (!brief) {
+      throw new AppError(404, 'BRIEF_NOT_FOUND', 'Opportunity brief not found');
+    }
+
+    const allowed =
+      brief.status === 'hold' || (brief.status === 'dry_run' && brief.verdict === 'hold');
+    if (!allowed) {
+      throw new AppError(
+        400,
+        'INVALID_BRIEF_STATUS',
+        'Speculative concepts dry-run is only allowed on hold briefs',
+      );
+    }
+
+    const connection = getRedis(getEnv().REDIS_URL);
+    const brainQueue = new Queue('brain', { connection });
+    const job = await brainQueue.add('speculative-concepts', {
+      clusterId: String(brief.clusterId),
+      briefId: String(brief._id),
+      jobType: 'speculative_concepts',
+    });
+    await brainQueue.close();
+
+    res.status(202).json({ jobId: job.id, status: 'queued' });
   } catch (err) {
     next(err);
   }

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  FilterAuditResultDto,
-  LlmUsageSummaryDto,
-  SettingsDto,
+import {
+  DEFAULT_CONSTRAINT_PROFILE,
+  type ConstraintProfile,
+  type FilterAuditResultDto,
+  type LlmUsageSummaryDto,
+  type SettingsDto,
 } from '@painradar/shared';
 import { Bell, Send, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api/client';
@@ -51,6 +53,7 @@ export function SettingsPage() {
   const [signalScoreMin, setSignalScoreMin] = useState(3);
   const [maxItemAgeDays, setMaxItemAgeDays] = useState(30);
   const [clusterSimilarityMin, setClusterSimilarityMin] = useState(0.78);
+  const [conceptOverlapMax, setConceptOverlapMax] = useState(0.4);
   const [dailyUsdCap, setDailyUsdCap] = useState(2);
   const [maxInputChars, setMaxInputChars] = useState(12000);
   const [maxOutputTokens, setMaxOutputTokens] = useState(1200);
@@ -58,6 +61,17 @@ export function SettingsPage() {
   const [extractionModel, setExtractionModel] = useState('');
   const [analysisModel, setAnalysisModel] = useState('');
   const [comparisonModel, setComparisonModel] = useState('');
+  const [conceptsModel, setConceptsModel] = useState('');
+  const [criticModel, setCriticModel] = useState('');
+  const [validationModel, setValidationModel] = useState('');
+  const [evidencePlanModel, setEvidencePlanModel] = useState('');
+  const [constraintProfile, setConstraintProfile] = useState<ConstraintProfile>(
+    DEFAULT_CONSTRAINT_PROFILE,
+  );
+  const [tempConcepts, setTempConcepts] = useState(0.8);
+  const [tempCritic, setTempCritic] = useState(0.1);
+  const [tempValidation, setTempValidation] = useState(0.4);
+  const [tempEvidencePlan, setTempEvidencePlan] = useState(0.3);
   const [extractionPromptVersion, setExtractionPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
   const [analysisPromptVersion, setAnalysisPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
   const [minNonBuilderAuthors, setMinNonBuilderAuthors] = useState(3);
@@ -160,6 +174,7 @@ export function SettingsPage() {
     setSignalScoreMin(s.thresholds.signalScoreMin);
     setMaxItemAgeDays(s.thresholds.maxItemAgeDays);
     setClusterSimilarityMin(s.thresholds.clusterSimilarityMin ?? 0.78);
+    setConceptOverlapMax(s.thresholds.conceptOverlapMax ?? 0.4);
     setDailyUsdCap(s.budgetCaps.dailyUsdCap);
     setMaxInputChars(s.budgetCaps.maxInputChars);
     setMaxOutputTokens(s.budgetCaps.maxOutputTokens);
@@ -167,6 +182,18 @@ export function SettingsPage() {
     setExtractionModel(s.llmModels?.extraction ?? '');
     setAnalysisModel(s.llmModels?.analysis ?? '');
     setComparisonModel(s.llmModels?.comparison ?? '');
+    setConceptsModel(s.llmModels?.concepts ?? '');
+    setCriticModel(s.llmModels?.critic ?? '');
+    setValidationModel(s.llmModels?.validation ?? '');
+    setEvidencePlanModel(s.llmModels?.evidencePlan ?? '');
+    setConstraintProfile({
+      ...DEFAULT_CONSTRAINT_PROFILE,
+      ...(s.constraintProfile ?? {}),
+    });
+    setTempConcepts(s.brainTemperatures?.concepts ?? 0.8);
+    setTempCritic(s.brainTemperatures?.critic ?? 0.1);
+    setTempValidation(s.brainTemperatures?.validationPlan ?? 0.4);
+    setTempEvidencePlan(s.brainTemperatures?.evidencePlan ?? 0.3);
     setExtractionPromptVersion(
       s.promptVersions?.extraction === 'v2' ? 'v2' : 'v2.1',
     );
@@ -195,13 +222,29 @@ export function SettingsPage() {
       return apiFetch('/settings', {
         method: 'PATCH',
         body: JSON.stringify({
-          thresholds: { signalScoreMin, maxItemAgeDays, clusterSimilarityMin },
+          thresholds: {
+            signalScoreMin,
+            maxItemAgeDays,
+            clusterSimilarityMin,
+            conceptOverlapMax,
+          },
           budgetCaps: { dailyUsdCap, maxInputChars, maxOutputTokens },
           llmTier,
           llmModels: {
             extraction: extractionModel.trim(),
             analysis: analysisModel.trim(),
             comparison: comparisonModel.trim(),
+            concepts: conceptsModel.trim(),
+            critic: criticModel.trim(),
+            validation: validationModel.trim(),
+            evidencePlan: evidencePlanModel.trim(),
+          },
+          constraintProfile,
+          brainTemperatures: {
+            concepts: tempConcepts,
+            critic: tempCritic,
+            validationPlan: tempValidation,
+            evidencePlan: tempEvidencePlan,
           },
           promptVersions: {
             extraction: extractionPromptVersion,
@@ -504,6 +547,179 @@ export function SettingsPage() {
               onChange={(e) => setBrainNightlyTopK(Number(e.target.value))}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Concept Overlap Max (Jaccard 0.05 - 1.00)
+            </label>
+            <input
+              type="number"
+              step="0.05"
+              min={0.05}
+              max={1}
+              value={conceptOverlapMax}
+              onChange={(e) => setConceptOverlapMax(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Concepts Model (optional)</label>
+            <input
+              type="text"
+              value={conceptsModel}
+              onChange={(e) => setConceptsModel(e.target.value)}
+              placeholder="fallback: analysis -> extraction"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Critic Model (optional)</label>
+            <input
+              type="text"
+              value={criticModel}
+              onChange={(e) => setCriticModel(e.target.value)}
+              placeholder="fallback: analysis -> extraction"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Validation Plan Model (optional)</label>
+            <input
+              type="text"
+              value={validationModel}
+              onChange={(e) => setValidationModel(e.target.value)}
+              placeholder="fallback: analysis -> extraction"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Evidence Plan Model (optional)</label>
+            <input
+              type="text"
+              value={evidencePlanModel}
+              onChange={(e) => setEvidencePlanModel(e.target.value)}
+              placeholder="fallback: analysis -> extraction"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        {/* Phase 3 Temperatures */}
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Phase 3 Stage Temperatures
+          </div>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">Concepts</label>
+              <input
+                type="number"
+                step="0.1"
+                min={0}
+                max={2}
+                value={tempConcepts}
+                onChange={(e) => setTempConcepts(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Critic</label>
+              <input
+                type="number"
+                step="0.1"
+                min={0}
+                max={2}
+                value={tempCritic}
+                onChange={(e) => setTempCritic(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Validation Plan</label>
+              <input
+                type="number"
+                step="0.1"
+                min={0}
+                max={2}
+                value={tempValidation}
+                onChange={(e) => setTempValidation(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Evidence Plan</label>
+              <input
+                type="number"
+                step="0.1"
+                min={0}
+                max={2}
+                value={tempEvidencePlan}
+                onChange={(e) => setTempEvidencePlan(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Constraint Profile */}
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Team Constraint Profile (used by Concept Generation)
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                ['team', 'Team'],
+                ['stack', 'Tech Stack'],
+                ['funding', 'Funding'],
+                ['timeline', 'Timeline'],
+                ['locationAndMarket', 'Location & Market'],
+                ['distribution', 'Distribution'],
+                ['restrictions', 'Restrictions'],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key}>
+                <label className="block text-xs font-medium mb-1">{label}</label>
+                <input
+                  type="text"
+                  value={constraintProfile[key]}
+                  onChange={(e) =>
+                    setConstraintProfile((prev) => ({ ...prev, [key]: e.target.value }))
+                  }
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm"
+                />
+              </div>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Advantages (optional free text)
+              </label>
+              <textarea
+                rows={2}
+                value={constraintProfile.advantages ?? ''}
+                onChange={(e) =>
+                  setConstraintProfile((prev) => ({ ...prev, advantages: e.target.value }))
+                }
+                placeholder="Domain expertise, existing audience, etc."
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Avoid Domains (employer conflicts, etc.)
+              </label>
+              <textarea
+                rows={2}
+                value={constraintProfile.avoidDomains ?? ''}
+                onChange={(e) =>
+                  setConstraintProfile((prev) => ({ ...prev, avoidDomains: e.target.value }))
+                }
+                placeholder="e.g. Shopify apps, ad-tech..."
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+              />
+            </div>
           </div>
         </div>
 

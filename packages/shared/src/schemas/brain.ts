@@ -1,6 +1,151 @@
 import { z } from 'zod';
 
 export const ANALYSIS_SCHEMA_VERSION = 'v2.1';
+export const CONCEPTS_SCHEMA_VERSION = 'v2.0';
+export const CRITIC_SCHEMA_VERSION = 'v2.0';
+export const VALIDATION_SCHEMA_VERSION = 'v2.0';
+export const EVIDENCE_PLAN_SCHEMA_VERSION = 'v1.0';
+
+export const StageStatusSchema = z.enum(['pending', 'done', 'failed_retryable']);
+export type StageStatus = z.infer<typeof StageStatusSchema>;
+
+export const ValidationStageStatusSchema = z.enum([
+  'pending',
+  'done',
+  'skipped',
+  'failed_retryable',
+]);
+export type ValidationStageStatus = z.infer<typeof ValidationStageStatusSchema>;
+
+export const CriticVerdictSchema = z.enum(['interview', 'revise', 'drop']);
+export type CriticVerdict = z.infer<typeof CriticVerdictSchema>;
+
+export const ConstraintProfileSchema = z.object({
+  team: z.string().trim().min(1),
+  stack: z.string().trim().min(1),
+  funding: z.string().trim().min(1),
+  timeline: z.string().trim().min(1),
+  locationAndMarket: z.string().trim().min(1),
+  distribution: z.string().trim().min(1),
+  restrictions: z.string().trim().min(1),
+  advantages: z.string().trim().optional().default(''),
+  avoidDomains: z.string().trim().optional().default(''),
+});
+export type ConstraintProfile = z.infer<typeof ConstraintProfileSchema>;
+
+export const DEFAULT_CONSTRAINT_PROFILE: ConstraintProfile = {
+  team: 'Two part-time developers',
+  stack: 'MERN stack',
+  funding: 'Bootstrapped',
+  timeline: 'MVP in about 3 months',
+  locationAndMarket: 'Based in India, selling globally',
+  distribution: 'Reachable through online communities',
+  restrictions: 'No hardware or sales team',
+  advantages: '',
+  avoidDomains: '',
+};
+
+export const ConceptItemSchema = z.object({
+  one_liner: z.string().trim().min(1),
+  target_customer: z.string().trim().min(1),
+  wedge: z.string().trim().min(1),
+  mvp_scope: z.array(z.string().trim().min(1)).min(1).max(5),
+  not_in_mvp: z.array(z.string().trim().min(1)).default([]),
+  pricing_hypothesis: z.string().trim().min(1),
+  evidence_record_ids: z.array(z.string().trim().min(1)).min(1),
+  assumptions_to_test: z.array(z.string().trim().min(1)).default([]),
+  risks: z.array(z.string().trim().min(1)).default([]),
+  overlap_with_other_concepts: z.string().trim().default(''),
+  possible_competitors_to_verify: z.array(z.string().trim().min(1)).default([]),
+});
+export type ConceptItem = z.infer<typeof ConceptItemSchema>;
+
+export const ConceptsOutputSchema = z.array(ConceptItemSchema).length(3);
+
+export const CriticDimensionSchema = z.object({
+  score: z.number().int().min(1).max(5),
+  reason: z.string().trim().min(1),
+});
+
+export const CriticRawOutputSchema = z.object({
+  scores: z.object({
+    pain_severity: CriticDimensionSchema,
+    frequency: CriticDimensionSchema,
+    money_attached: CriticDimensionSchema,
+    paid_alternatives_exist: CriticDimensionSchema,
+    reachable_customers: CriticDimensionSchema,
+    buildable_in_3_months: CriticDimensionSchema,
+    unfair_advantage: CriticDimensionSchema,
+  }),
+  total: z.number().int().optional(),
+  killer_risks: z.array(z.string().trim().min(1)).min(1).max(3),
+  what_must_be_true: z.array(z.string().trim().min(1)).default([]),
+  kill_criteria: z.array(z.string().trim().min(1)).default([]),
+  cheapest_test: z.string().trim().min(1),
+  outside_knowledge_claims: z.array(z.string().trim().min(1)).default([]),
+  verdict: CriticVerdictSchema,
+});
+
+export interface OutsideKnowledgeClaim {
+  claim: string;
+  verifyBySearch: true;
+}
+
+export interface CriticOutput {
+  scores: z.infer<typeof CriticRawOutputSchema>['scores'];
+  total: number;
+  killer_risks: string[];
+  what_must_be_true: string[];
+  kill_criteria: string[];
+  cheapest_test: string;
+  outside_knowledge_claims: OutsideKnowledgeClaim[];
+  verdict: CriticVerdict;
+}
+
+export const ValidationPlanSchema = z.object({
+  who_to_interview: z.array(z.string().trim().min(1)).min(1),
+  where_to_find_them: z.array(z.string().trim().min(1)).min(1),
+  screener_questions: z.array(z.string().trim().min(1)).length(3),
+  interview_questions: z.array(z.string().trim().min(1)).length(6),
+  landing_page_test: z.object({
+    headline: z.string().trim().min(1),
+    promise: z.string().trim().min(1),
+    call_to_action: z.string().trim().min(1),
+  }),
+  success_threshold: z.string().trim().min(1),
+  kill_threshold: z.string().trim().min(1),
+  time_box: z.number().int().min(1),
+});
+export type ValidationPlan = z.infer<typeof ValidationPlanSchema>;
+
+export const EvidencePlanSchema = z.object({
+  evidence_needed: z.array(z.string().trim().min(1)).min(1),
+  collection_channels: z
+    .array(
+      z.object({
+        source: z.string().trim().min(1),
+        search_phrases: z.array(z.string().trim().min(1)).default([]),
+        communities: z.array(z.string().trim().min(1)).default([]),
+      }),
+    )
+    .min(1),
+  interview_targets: z.array(z.string().trim().min(1)).min(1),
+  interview_questions: z.array(z.string().trim().min(1)).length(5),
+});
+export type EvidencePlan = z.infer<typeof EvidencePlanSchema>;
+
+export interface BriefConceptEntry {
+  concept: ConceptItem;
+  isThin: boolean;
+  builderOnly: boolean;
+  overlapWarning: boolean;
+  criticStatus: StageStatus;
+  critic: CriticOutput | null;
+  criticError?: string | null;
+  validationStatus: ValidationStageStatus;
+  validationPlan: ValidationPlan | null;
+  validationError?: string | null;
+}
 
 export const BrainVerdictSchema = z.enum(['proceed', 'hold', 'drop']);
 export type BrainVerdict = z.infer<typeof BrainVerdictSchema>;
@@ -75,9 +220,17 @@ export const AnalysisV2Schema = z.object({
 });
 export type AnalysisV2 = z.infer<typeof AnalysisV2Schema>;
 
+export type BrainRunType =
+  | 'analysis'
+  | 'concepts'
+  | 'critic'
+  | 'validation_plan'
+  | 'evidence_plan'
+  | 'speculative_concepts';
+
 export interface BrainRunDto {
   id: string;
-  type: 'analysis';
+  type: BrainRunType;
   clusterId: string;
   promptVersion: string;
   model: string;
@@ -105,15 +258,44 @@ export interface OpportunityBriefDto {
   isDryRun?: boolean;
   ineligibilityReason?: string | null;
   status: BriefStatus;
+  conceptsStatus?: StageStatus | null;
+  evidencePlanStatus?: StageStatus | null;
+  concepts?: BriefConceptEntry[];
+  evidencePlan?: EvidencePlan | null;
+  evidencePlanError?: string | null;
+  phase3CallCount?: number;
   errorCode: string | null;
   errorMessage: string | null;
   attempts: number;
   promptVersions: {
     analysis: string;
+    concepts?: string;
+    critic?: string;
+    validation?: string;
+    evidencePlan?: string;
   };
   model: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SpeculativeConceptRunDto {
+  id: string;
+  briefId: string;
+  clusterId: string;
+  dossierHash: string;
+  isSpeculative: true;
+  status: 'completed' | 'failed_retryable';
+  concepts: BriefConceptEntry[];
+  phase3CallCount: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+  promptVersions: {
+    concepts: string;
+    critic: string;
+  };
+  model: string | null;
+  createdAt: string;
 }
 
 export interface KillLogDto {

@@ -61,6 +61,16 @@ settingsRouter.patch('/', validateBody(UpdateSettingsSchema), async (req: Authen
         if (v !== undefined) setOps[`brainEligibility.${k}`] = v;
       }
     }
+    if (body.constraintProfile) {
+      for (const [k, v] of Object.entries(body.constraintProfile)) {
+        if (v !== undefined) setOps[`constraintProfile.${k}`] = v;
+      }
+    }
+    if (body.brainTemperatures) {
+      for (const [k, v] of Object.entries(body.brainTemperatures)) {
+        if (v !== undefined) setOps[`brainTemperatures.${k}`] = v;
+      }
+    }
     if (body.brainNightlyTopK !== undefined) setOps.brainNightlyTopK = body.brainNightlyTopK;
     if (body.brainNightlyEnabled !== undefined) {
       setOps.brainNightlyEnabled = body.brainNightlyEnabled;

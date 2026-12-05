@@ -1,5 +1,12 @@
 import mongoose, { Schema } from 'mongoose';
-import type { AnalysisV2, BrainVerdict, BriefStatus } from '@painradar/shared';
+import type {
+  AnalysisV2,
+  BrainVerdict,
+  BriefConceptEntry,
+  BriefStatus,
+  EvidencePlan,
+  StageStatus,
+} from '@painradar/shared';
 
 export interface IOpportunityBrief {
   clusterId: mongoose.Types.ObjectId;
@@ -11,6 +18,14 @@ export interface IOpportunityBrief {
   isDryRun: boolean;
   ineligibilityReason: string | null;
   status: BriefStatus;
+  conceptsStatus?: StageStatus | null;
+  evidencePlanStatus?: StageStatus | null;
+  conceptsDossierHash?: string | null;
+  evidencePlanDossierHash?: string | null;
+  concepts: BriefConceptEntry[];
+  evidencePlan: EvidencePlan | null;
+  evidencePlanError?: string | null;
+  phase3CallCount: number;
   errorCode: string | null;
   errorMessage: string | null;
   attempts: number;
@@ -18,6 +33,10 @@ export interface IOpportunityBrief {
   firstFailedAt?: Date | null;
   promptVersions: {
     analysis: string;
+    concepts?: string;
+    critic?: string;
+    validation?: string;
+    evidencePlan?: string;
   };
   model: string | null;
   rawInput: string | null;
@@ -62,13 +81,35 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
       required: true,
       index: true,
     },
+    conceptsStatus: {
+      type: String,
+      enum: ['pending', 'done', 'failed_retryable', null],
+      default: null,
+      index: true,
+    },
+    evidencePlanStatus: {
+      type: String,
+      enum: ['pending', 'done', 'failed_retryable', null],
+      default: null,
+      index: true,
+    },
+    conceptsDossierHash: { type: String, default: null },
+    evidencePlanDossierHash: { type: String, default: null },
+    concepts: { type: [Schema.Types.Mixed], default: [] },
+    evidencePlan: { type: Schema.Types.Mixed, default: null },
+    evidencePlanError: { type: String, default: null },
+    phase3CallCount: { type: Number, default: 0 },
     errorCode: { type: String, default: null },
     errorMessage: { type: String, default: null },
     attempts: { type: Number, default: 0 },
     lastAttemptAt: { type: Date, default: null },
     firstFailedAt: { type: Date, default: null },
     promptVersions: {
-      analysis: { type: String, required: true, default: 'v2' },
+      analysis: { type: String, required: true, default: 'v2.1' },
+      concepts: { type: String, required: false },
+      critic: { type: String, required: false },
+      validation: { type: String, required: false },
+      evidencePlan: { type: String, required: false },
     },
     model: { type: String, default: null },
     rawInput: { type: String, default: null },

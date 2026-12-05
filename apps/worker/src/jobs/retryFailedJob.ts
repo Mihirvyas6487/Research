@@ -66,6 +66,32 @@ export async function processRetryFailedJob(deps: {
       );
       brainRequeued += 1;
     }
+
+    // Retry only failed Phase 3 stages without altering analysis verdict/status
+    const failedPhase3Briefs = await OpportunityBrief.find({
+      isDryRun: { $ne: true },
+      $or: [
+        { conceptsStatus: 'failed_retryable' },
+        { evidencePlanStatus: 'failed_retryable' },
+        { 'concepts.criticStatus': 'failed_retryable' },
+        { 'concepts.validationStatus': 'failed_retryable' },
+      ],
+    });
+    for (const brief of failedPhase3Briefs) {
+      await deps.brainQueue.add(
+        'retry-failed-phase3',
+        {
+          clusterId: String(brief.clusterId),
+          briefId: String(brief._id),
+          jobType: 'phase3',
+          stage: brief.verdict === 'hold' ? 'evidence_plan' : 'concepts',
+        },
+        {
+          jobId: `retry-phase3-${String(brief._id)}-${now.toISOString().slice(0, 10)}`,
+        },
+      );
+      brainRequeued += 1;
+    }
   }
 
   deps.logger.info(

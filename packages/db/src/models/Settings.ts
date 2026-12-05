@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
+import { DEFAULT_CONSTRAINT_PROFILE, type ConstraintProfile } from '@painradar/shared';
 
 export interface ISettings extends Document {
   singletonKey: string;
@@ -6,6 +7,7 @@ export interface ISettings extends Document {
     signalScoreMin: number;
     maxItemAgeDays: number;
     clusterSimilarityMin: number;
+    conceptOverlapMax: number;
     test4MinRecall: number;
     test4MinPrecision: number;
   };
@@ -31,10 +33,22 @@ export interface ISettings extends Document {
     concepts?: string;
     critic?: string;
     validation?: string;
+    evidencePlan?: string;
   };
   promptVersions: {
     extraction: string;
     analysis: string;
+    concepts: string;
+    critic: string;
+    validation: string;
+    evidencePlan: string;
+  };
+  constraintProfile: ConstraintProfile;
+  brainTemperatures: {
+    concepts: number;
+    critic: number;
+    validationPlan: number;
+    evidencePlan: number;
   };
   brainEligibility: {
     minDistinctNonBuilderAuthors: number;
@@ -74,6 +88,7 @@ const SettingsSchema = new Schema<ISettings>(
       signalScoreMin: { type: Number, default: 3.0 },
       maxItemAgeDays: { type: Number, default: 30 },
       clusterSimilarityMin: { type: Number, default: 0.78 },
+      conceptOverlapMax: { type: Number, default: 0.4 },
       test4MinRecall: { type: Number, default: 0.6 },
       test4MinPrecision: { type: Number, default: 0.7 },
     },
@@ -111,10 +126,32 @@ const SettingsSchema = new Schema<ISettings>(
       concepts: { type: String, default: '' },
       critic: { type: String, default: '' },
       validation: { type: String, default: '' },
+      evidencePlan: { type: String, default: '' },
     },
     promptVersions: {
       extraction: { type: String, default: 'v2.1' },
       analysis: { type: String, default: 'v2.1' },
+      concepts: { type: String, default: 'v2' },
+      critic: { type: String, default: 'v2' },
+      validation: { type: String, default: 'v2' },
+      evidencePlan: { type: String, default: 'v1' },
+    },
+    constraintProfile: {
+      team: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.team },
+      stack: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.stack },
+      funding: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.funding },
+      timeline: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.timeline },
+      locationAndMarket: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.locationAndMarket },
+      distribution: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.distribution },
+      restrictions: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.restrictions },
+      advantages: { type: String, default: '' },
+      avoidDomains: { type: String, default: '' },
+    },
+    brainTemperatures: {
+      concepts: { type: Number, default: 0.8 },
+      critic: { type: Number, default: 0.1 },
+      validationPlan: { type: Number, default: 0.4 },
+      evidencePlan: { type: Number, default: 0.3 },
     },
     brainEligibility: {
       minDistinctNonBuilderAuthors: { type: Number, default: 3 },

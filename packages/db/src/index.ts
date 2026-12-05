@@ -13,6 +13,7 @@ export * from './models/LlmUsage.js';
 export * from './models/Cluster.js';
 export * from './models/BrainRun.js';
 export * from './models/OpportunityBrief.js';
+export * from './models/SpeculativeConceptRun.js';
 export * from './models/KillLog.js';
 export * from './models/ProblemLogEntry.js';
 export * from './models/SavedSearch.js';

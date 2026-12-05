@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ConstraintProfileSchema, type ConstraintProfile } from './brain.js';
 
 export const LlmTierSchema = z.enum(['free', 'paid']);
 export type LlmTier = z.infer<typeof LlmTierSchema>;
@@ -17,6 +18,7 @@ export const UpdateSettingsSchema = z.object({
       signalScoreMin: z.coerce.number().min(0).max(50).optional(),
       maxItemAgeDays: z.coerce.number().int().min(1).max(365).optional(),
       clusterSimilarityMin: z.coerce.number().min(0.05).max(1).optional(),
+      conceptOverlapMax: z.coerce.number().min(0.05).max(1).optional(),
       test4MinRecall: z.coerce.number().min(0).max(1).optional(),
       test4MinPrecision: z.coerce.number().min(0).max(1).optional(),
     })
@@ -39,12 +41,26 @@ export const UpdateSettingsSchema = z.object({
       concepts: z.string().trim().optional(),
       critic: z.string().trim().optional(),
       validation: z.string().trim().optional(),
+      evidencePlan: z.string().trim().optional(),
     })
     .optional(),
   promptVersions: z
     .object({
       extraction: z.enum(['v2', 'v2.1']).optional(),
       analysis: z.enum(['v2', 'v2.1']).optional(),
+      concepts: z.enum(['v2']).optional(),
+      critic: z.enum(['v2']).optional(),
+      validation: z.enum(['v2']).optional(),
+      evidencePlan: z.enum(['v1']).optional(),
+    })
+    .optional(),
+  constraintProfile: ConstraintProfileSchema.partial().optional(),
+  brainTemperatures: z
+    .object({
+      concepts: z.coerce.number().min(0).max(2).optional(),
+      critic: z.coerce.number().min(0).max(2).optional(),
+      validationPlan: z.coerce.number().min(0).max(2).optional(),
+      evidencePlan: z.coerce.number().min(0).max(2).optional(),
     })
     .optional(),
   brainEligibility: z
@@ -67,6 +83,7 @@ export interface SettingsDto {
     signalScoreMin: number;
     maxItemAgeDays: number;
     clusterSimilarityMin: number;
+    conceptOverlapMax?: number;
     test4MinRecall?: number;
     test4MinPrecision?: number;
   };
@@ -92,10 +109,22 @@ export interface SettingsDto {
     concepts?: string;
     critic?: string;
     validation?: string;
+    evidencePlan?: string;
   };
   promptVersions?: {
     extraction: string;
     analysis?: string;
+    concepts?: string;
+    critic?: string;
+    validation?: string;
+    evidencePlan?: string;
+  };
+  constraintProfile?: ConstraintProfile;
+  brainTemperatures?: {
+    concepts: number;
+    critic: number;
+    validationPlan: number;
+    evidencePlan: number;
   };
   brainEligibility?: {
     minDistinctNonBuilderAuthors: number;

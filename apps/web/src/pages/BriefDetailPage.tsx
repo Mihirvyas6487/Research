@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { OpportunityBriefDto } from '@painradar/shared';
-import { ArrowLeft, ExternalLink } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  BriefConceptEntry,
+  OpportunityBriefDto,
+  SpeculativeConceptRunDto,
+} from '@painradar/shared';
+import { ArrowLeft, ExternalLink, FlaskConical } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 
@@ -33,16 +37,223 @@ interface BriefDetailResponse {
     url: string;
     kind: string;
   }>;
+  speculativeRuns?: SpeculativeConceptRunDto[];
+}
+
+function ConceptCard({ entry, index }: { entry: BriefConceptEntry; index: number }) {
+  const c = entry.concept;
+  const critic = entry.critic;
+  const vp = entry.validationPlan;
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+            Concept #{index + 1}
+          </div>
+          <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {c.one_liner}
+          </h3>
+        </div>
+        <div className="flex flex-wrap gap-1.5 text-[11px]">
+          {entry.isThin && (
+            <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-300">
+              thin (&lt; 2 authors)
+            </span>
+          )}
+          {entry.builderOnly && (
+            <span className="rounded-full bg-slate-200 dark:bg-slate-800 px-2 py-0.5 font-medium">
+              builder-only
+            </span>
+          )}
+          {entry.overlapWarning && (
+            <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 font-medium text-rose-700 dark:text-rose-300">
+              overlap warning
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-2 text-xs sm:grid-cols-2">
+        <div>
+          <span className="font-semibold text-slate-500">Target customer:</span> {c.target_customer}
+        </div>
+        <div>
+          <span className="font-semibold text-slate-500">Wedge:</span> {c.wedge}
+        </div>
+        <div className="sm:col-span-2">
+          <span className="font-semibold text-slate-500">Pricing hypothesis:</span>{' '}
+          {c.pricing_hypothesis}
+        </div>
+      </div>
+
+      <div className="grid gap-3 text-xs sm:grid-cols-2">
+        <div className="rounded-lg bg-slate-50 dark:bg-slate-950 p-3">
+          <div className="font-semibold mb-1">MVP Scope</div>
+          <ul className="list-disc pl-4 space-y-0.5">
+            {c.mvp_scope.map((m, i) => (
+              <li key={i}>{m}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="rounded-lg bg-slate-50 dark:bg-slate-950 p-3">
+          <div className="font-semibold mb-1">Not in MVP</div>
+          <ul className="list-disc pl-4 space-y-0.5">
+            {c.not_in_mvp.map((m, i) => (
+              <li key={i}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {c.possible_competitors_to_verify.length > 0 && (
+        <div className="text-xs">
+          <span className="font-semibold text-slate-500">Possible competitors (to verify):</span>{' '}
+          {c.possible_competitors_to_verify.join(', ')}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+        <span className="text-slate-500">Evidence records:</span>
+        {c.evidence_record_ids.map((rid) => (
+          <a
+            key={rid}
+            href={`#record-${rid}`}
+            className="text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            {rid}
+          </a>
+        ))}
+      </div>
+
+      {/* Critic */}
+      <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Critic ({entry.criticStatus})
+          </span>
+          {critic && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-mono font-semibold">Total: {critic.total}/35</span>
+              <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 font-semibold uppercase text-indigo-700 dark:text-indigo-300">
+                {critic.verdict}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {entry.criticError && (
+          <p className="text-xs text-rose-600">Critic error: {entry.criticError}</p>
+        )}
+
+        {critic && (
+          <div className="space-y-2 text-xs">
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {Object.entries(critic.scores).map(([dim, val]) => (
+                <div key={dim} className="rounded bg-slate-50 dark:bg-slate-950 p-2">
+                  <span className="font-semibold">{dim}:</span> {val.score}/5 — {val.reason}
+                </div>
+              ))}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Cheapest test:</span>{' '}
+              {critic.cheapest_test}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Killer risks:</span>{' '}
+              {critic.killer_risks.join(' · ')}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Kill criteria:</span>{' '}
+              {critic.kill_criteria.join(' · ')}
+            </div>
+            {critic.outside_knowledge_claims.length > 0 && (
+              <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/30 p-2.5 space-y-1">
+                <div className="font-semibold text-amber-900 dark:text-amber-200">
+                  Outside Knowledge Claims (unverified)
+                </div>
+                <ul className="space-y-1">
+                  {critic.outside_knowledge_claims.map((okc, idx) => (
+                    <li key={idx} className="flex flex-wrap items-center gap-2">
+                      <span>{okc.claim}</span>
+                      <span className="rounded bg-amber-200 dark:bg-amber-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-950 dark:text-amber-100">
+                        verify by search
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Validation Plan (only when critic verdict === 'interview') */}
+      {vp && (
+        <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2 text-xs">
+          <div className="font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+            Validation Plan ({vp.time_box} days)
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">Who to interview:</span>{' '}
+            {vp.who_to_interview.join(', ')}
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">Where to find them:</span>{' '}
+            {vp.where_to_find_them.join(', ')}
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">Landing page test:</span>{' '}
+            <strong>{vp.landing_page_test.headline}</strong> — {vp.landing_page_test.promise} (CTA:{' '}
+            {vp.landing_page_test.call_to_action})
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">Success / Kill thresholds:</span>{' '}
+            {vp.success_threshold} | Kill: {vp.kill_threshold}
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">Screener questions:</span>
+            <ol className="list-decimal pl-4">
+              {vp.screener_questions.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ol>
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">Interview questions (past behavior):</span>
+            <ol className="list-decimal pl-4">
+              {vp.interview_questions.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function BriefDetailPage() {
   const { id } = useParams();
+  const queryClient = useQueryClient();
   const [showTrace, setShowTrace] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['brain-brief', id],
     enabled: Boolean(id),
     queryFn: () => apiFetch<BriefDetailResponse>(`/brain/briefs/${id}`),
+  });
+
+  const speculativeMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ jobId: string; status: string }>('/brain/concepts/dry-run', {
+        method: 'POST',
+        body: JSON.stringify({ briefId: id }),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['brain-brief', id] });
+    },
   });
 
   if (detailQuery.isLoading) {
@@ -54,8 +265,10 @@ export function BriefDetailPage() {
     return <div className="text-sm text-rose-600">Opportunity brief not found.</div>;
   }
 
-  const { brief, storedRecords, sourceItems = [] } = data;
+  const { brief, storedRecords, sourceItems = [], speculativeRuns = [] } = data;
   const a = brief.analysis;
+  const canRunSpeculative =
+    brief.status === 'hold' || (brief.status === 'dry_run' && brief.verdict === 'hold');
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -102,7 +315,32 @@ export function BriefDetailPage() {
               Coherence: {a.cluster_coherence}
             </span>
           )}
+          {(brief.phase3CallCount ?? 0) > 0 && (
+            <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-mono">
+              Phase 3 LLM calls: {brief.phase3CallCount}
+            </span>
+          )}
         </div>
+        {canRunSpeculative && (
+          <div className="pt-2 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => speculativeMutation.mutate()}
+              disabled={speculativeMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-900 dark:text-amber-200 hover:bg-amber-100"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              {speculativeMutation.isPending
+                ? 'Queuing speculative dry-run...'
+                : 'Run Speculative Concepts Dry-Run (hold brief)'}
+            </button>
+            {speculativeMutation.isSuccess && (
+              <span className="text-xs text-amber-700 dark:text-amber-300">
+                Speculative dry-run queued. Refresh in a few seconds.
+              </span>
+            )}
+          </div>
+        )}
         {brief.verdictReason && (
           <p className="text-sm text-slate-700 dark:text-slate-300">{brief.verdictReason}</p>
         )}
@@ -258,6 +496,82 @@ export function BriefDetailPage() {
             )}
           </section>
         </div>
+      )}
+
+      {brief.evidencePlan && (
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">
+              Evidence Plan ({brief.evidencePlanStatus ?? 'done'})
+            </h2>
+          </div>
+          <div>
+            <div className="font-semibold text-slate-500 mb-1">
+              Measurable Evidence Needed to Move to Proceed
+            </div>
+            <ul className="list-disc pl-5 space-y-1">
+              {brief.evidencePlan.evidence_needed.map((ev, idx) => (
+                <li key={idx}>{ev}</li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <div className="font-semibold text-slate-500 mb-1">Where to Collect It</div>
+            <ul className="space-y-1.5">
+              {brief.evidencePlan.collection_channels.map((ch, idx) => (
+                <li key={idx} className="rounded bg-slate-50 dark:bg-slate-950 p-2">
+                  <strong>{ch.source}</strong> · Communities: {ch.communities.join(', ') || 'n/a'} ·
+                  Phrases: <span className="font-mono">{ch.search_phrases.join(', ')}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">Interview targets (roles):</span>{' '}
+            {brief.evidencePlan.interview_targets.join(', ')}
+          </div>
+          <div>
+            <div className="font-semibold text-slate-500 mb-1">
+              5 Past-Behavior Interview Questions
+            </div>
+            <ol className="list-decimal pl-5 space-y-1">
+              {brief.evidencePlan.interview_questions.map((q, idx) => (
+                <li key={idx}>{q}</li>
+              ))}
+            </ol>
+          </div>
+        </section>
+      )}
+
+      {brief.concepts && brief.concepts.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold">
+            Product Concepts ({brief.concepts.length}) · {brief.conceptsStatus ?? 'done'}
+          </h2>
+          {brief.concepts.map((entry, idx) => (
+            <ConceptCard key={idx} entry={entry} index={idx} />
+          ))}
+        </section>
+      )}
+
+      {speculativeRuns.length > 0 && (
+        <section className="space-y-3">
+          <div className="rounded-lg border border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+            <strong>Speculative Concepts Dry-Run</strong> — Prompt-testing output only (expires in
+            30 days). Does not affect brief status, kill log, or shortlist.
+          </div>
+          {speculativeRuns.map((sr) => (
+            <div key={sr.id} className="space-y-3">
+              <div className="text-xs text-slate-500">
+                Run {new Date(sr.createdAt).toLocaleString()} · status: {sr.status} · LLM calls:{' '}
+                {sr.phase3CallCount}
+              </div>
+              {sr.concepts.map((entry, idx) => (
+                <ConceptCard key={idx} entry={entry} index={idx} />
+              ))}
+            </div>
+          ))}
+        </section>
       )}
 
       {sourceItems.length > 0 && (

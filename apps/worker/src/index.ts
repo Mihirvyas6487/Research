@@ -21,6 +21,15 @@ export { simulateClustering } from './clustering/similarity.js';
 export { runFilterAudit } from './jobs/filterAuditJob.js';
 export { buildClusterDossier } from './brain/dossier.js';
 export {
+  runPhase3ForBrief,
+  runSpeculativeConceptsDryRun,
+  validateConceptsOutput,
+  validateAndNormalizeCriticOutput,
+  validateValidationPlanOutput,
+  validateEvidencePlanOutput,
+  checkConceptsOverlap,
+} from './brain/phase3.js';
+export {
   verifyV2Quote,
   verifyV2QuoteWithDetails,
   verifyEvidenceQuote,

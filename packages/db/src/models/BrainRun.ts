@@ -1,7 +1,8 @@
 import mongoose, { Schema } from 'mongoose';
+import type { BrainRunType } from '@painradar/shared';
 
 export interface IBrainRun {
-  type: 'analysis';
+  type: BrainRunType;
   clusterId: mongoose.Types.ObjectId;
   promptVersion: string;
   model: string;
@@ -22,7 +23,19 @@ export interface IBrainRun {
 
 const BrainRunSchema = new Schema<IBrainRun>(
   {
-    type: { type: String, enum: ['analysis'], required: true, default: 'analysis' },
+    type: {
+      type: String,
+      enum: [
+        'analysis',
+        'concepts',
+        'critic',
+        'validation_plan',
+        'evidence_plan',
+        'speculative_concepts',
+      ],
+      required: true,
+      default: 'analysis',
+    },
     clusterId: { type: Schema.Types.ObjectId, ref: 'Cluster', required: true, index: true },
     promptVersion: { type: String, required: true },
     model: { type: String, required: true },
