@@ -4,6 +4,7 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { sendWebPushToUser } from '../notify/push.js';
 import { isInQuietHours } from '../notify/rules.js';
+import { defaultEmailCoordinator } from '../notify/emailService.js';
 
 export interface NotifyJobPayload {
   type: AlertRuleType;
@@ -59,6 +60,16 @@ export async function processNotifyJob(
       body: data.body,
       url: data.url,
       tag: data.tag ?? data.type,
+    });
+  }
+
+  if (data.type === 'connector_failure' || data.type === 'llm_budget_reached') {
+    await defaultEmailCoordinator.enqueueEvent({
+      eventKey: `problem-alert:${data.type}:${now.toISOString().slice(0, 13)}:${data.title}`,
+      eventType: 'problemAlerts',
+      title: data.title,
+      summaryLines: [data.body],
+      linkPath: data.url || '/notifications',
     });
   }
 }

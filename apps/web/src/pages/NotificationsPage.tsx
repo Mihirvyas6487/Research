@@ -1,7 +1,7 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AlertRuleDto, NotificationDto } from '@painradar/shared';
-import { CheckCheck } from 'lucide-react';
+import { CheckCheck, Send } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { Button } from '../components/Button';
@@ -18,6 +18,26 @@ const RULE_LABELS: Record<string, string> = {
   weekly_digest: 'Weekly digest ready (Monday 09:00)',
 };
 
+interface DeliveryStatusDto {
+  push: {
+    configured: boolean;
+    missingEnvVars: string[];
+    subscriptionCount: number;
+  };
+  email: {
+    configured: boolean;
+    provider: 'smtp' | 'resend' | 'none';
+    missingEnvVars: string[];
+  };
+  recentDeliveryFailures: Array<{
+    id: string;
+    channel: string;
+    eventType: string;
+    error: string;
+    sentAt: string;
+  }>;
+}
+
 export function NotificationsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -31,6 +51,19 @@ export function NotificationsPage() {
   const rulesQuery = useQuery({
     queryKey: ['alert-rules'],
     queryFn: () => apiFetch<{ rules: AlertRuleDto[] }>('/alert-rules'),
+  });
+
+  const statusQuery = useQuery({
+    queryKey: ['push-status'],
+    queryFn: () => apiFetch<DeliveryStatusDto>('/push/status'),
+  });
+
+  const sendTestPush = useMutation({
+    mutationFn: () => apiFetch<{ sent: number; removed: number }>('/push/test', { method: 'POST' }),
+    onSuccess: (res) => {
+      toast.success(`Test push sent to ${res.sent} subscription(s)`);
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to send test push'),
   });
 
   const markAllRead = useMutation({
@@ -101,6 +134,76 @@ export function NotificationsPage() {
           message={(rulesQuery.error as Error).message || 'Failed to load alert rules'}
           onRetry={() => void rulesQuery.refetch()}
         />
+      )}
+
+      {/* Push & Email Configuration Status */}
+      {statusQuery.data && (
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Delivery Channel Status
+              </h2>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 font-medium ${
+                    statusQuery.data.push.configured
+                      ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  Web Push: {statusQuery.data.push.configured ? 'Configured' : 'Not configured'} (
+                  {statusQuery.data.push.subscriptionCount} device
+                  {statusQuery.data.push.subscriptionCount === 1 ? '' : 's'})
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 font-medium ${
+                    statusQuery.data.email.configured
+                      ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200'
+                  }`}
+                >
+                  Email ({statusQuery.data.email.provider}):{' '}
+                  {statusQuery.data.email.configured ? 'Configured' : 'Not configured'}
+                </span>
+              </div>
+              {statusQuery.data.push.missingEnvVars.length > 0 && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  Missing VAPID env vars: {statusQuery.data.push.missingEnvVars.join(', ')}
+                </p>
+              )}
+              {statusQuery.data.email.missingEnvVars.length > 0 && (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Missing email env vars: {statusQuery.data.email.missingEnvVars.join(', ')}
+                </p>
+              )}
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Setup instructions: <code>docs/notifications-setup.md</code>
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              loading={sendTestPush.isPending}
+              disabled={!statusQuery.data.push.configured}
+              onClick={() => sendTestPush.mutate()}
+              className="text-xs"
+            >
+              <Send className="w-3.5 h-3.5" aria-hidden="true" />
+              Send test push
+            </Button>
+          </div>
+
+          {statusQuery.data.recentDeliveryFailures.length > 0 && (
+            <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3 space-y-1 text-xs text-rose-800 dark:text-rose-200">
+              <div className="font-semibold">Recent delivery failures</div>
+              {statusQuery.data.recentDeliveryFailures.map((f) => (
+                <div key={f.id}>
+                  [{f.channel}] {f.eventType}: {f.error} ({new Date(f.sentAt).toLocaleString()})
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">

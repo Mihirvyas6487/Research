@@ -77,6 +77,17 @@ settingsRouter.patch('/', validateBody(UpdateSettingsSchema), async (req: Authen
     }
     if (body.brainReserveRpd !== undefined) setOps.brainReserveRpd = body.brainReserveRpd;
     if (body.geminiLimits !== undefined) setOps.geminiLimits = body.geminiLimits;
+    if (body.emailNotifications) {
+      const { events, ...rest } = body.emailNotifications;
+      for (const [k, v] of Object.entries(rest)) {
+        if (v !== undefined) setOps[`emailNotifications.${k}`] = v;
+      }
+      if (events) {
+        for (const [k, v] of Object.entries(events)) {
+          if (v !== undefined) setOps[`emailNotifications.events.${k}`] = v;
+        }
+      }
+    }
     if (body.retentionDays !== undefined) setOps.retentionDays = body.retentionDays;
 
     const updated = await Settings.findOneAndUpdate(

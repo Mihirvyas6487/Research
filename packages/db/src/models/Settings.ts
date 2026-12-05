@@ -76,6 +76,21 @@ export interface ISettings extends Document {
       note?: string;
     }
   >;
+  emailNotifications: {
+    recipientEmail: string;
+    dailyCap: number;
+    bundleWindowMinutes: number;
+    longJobThresholdSeconds: number;
+    failedExtractionAlertThreshold: number;
+    events: {
+      pipelineRunFinished: boolean;
+      clusterEligible: boolean;
+      briefReady: boolean;
+      longManualJobFinished: boolean;
+      problemAlerts: boolean;
+      weeklySummary: boolean;
+    };
+  };
   retentionDays: number;
   createdAt: Date;
   updatedAt: Date;
@@ -172,6 +187,21 @@ const SettingsSchema = new Schema<ISettings>(
           rpd: 20,
           note: 'replace from AI Studio',
         },
+      },
+    },
+    emailNotifications: {
+      recipientEmail: { type: String, default: '' },
+      dailyCap: { type: Number, default: 10 },
+      bundleWindowMinutes: { type: Number, default: 15 },
+      longJobThresholdSeconds: { type: Number, default: 120 },
+      failedExtractionAlertThreshold: { type: Number, default: 5 },
+      events: {
+        pipelineRunFinished: { type: Boolean, default: true },
+        clusterEligible: { type: Boolean, default: true },
+        briefReady: { type: Boolean, default: true },
+        longManualJobFinished: { type: Boolean, default: true },
+        problemAlerts: { type: Boolean, default: true },
+        weeklySummary: { type: Boolean, default: true },
       },
     },
     retentionDays: { type: Number, default: 180 },

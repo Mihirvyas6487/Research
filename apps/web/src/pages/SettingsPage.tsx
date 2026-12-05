@@ -103,6 +103,26 @@ export function SettingsPage() {
   const [totpCode, setTotpCode] = useState('');
   const [totpMsg, setTotpMsg] = useState<string | null>(null);
   const [exportingBackup, setExportingBackup] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState('');
+  const [emailDailyCap, setEmailDailyCap] = useState(10);
+  const [bundleWindowMinutes, setBundleWindowMinutes] = useState(15);
+  const [longJobThresholdSeconds, setLongJobThresholdSeconds] = useState(120);
+  const [failedExtractionAlertThreshold, setFailedExtractionAlertThreshold] = useState(5);
+  const [emailEvents, setEmailEvents] = useState({
+    pipelineRunFinished: true,
+    clusterEligible: true,
+    briefReady: true,
+    longManualJobFinished: true,
+    problemAlerts: true,
+    weeklySummary: true,
+  });
+
+  const testEmailMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ ok: boolean; recipient: string }>('/notifications/test-email', { method: 'POST' }),
+    onSuccess: (res) => toast.success(`Test email sent to ${res.recipient}`),
+    onError: (err: Error) => toast.error(err.message || 'Failed to send test email'),
+  });
 
   const subsQuery = useQuery({
     queryKey: ['push-subscriptions'],
@@ -231,6 +251,23 @@ export function SettingsPage() {
       setGeminiRpd(lim.rpd);
     }
     setPhrasesText(s.signalPhrases.join('\n'));
+    if (s.emailNotifications) {
+      setRecipientEmail(s.emailNotifications.recipientEmail ?? '');
+      setEmailDailyCap(s.emailNotifications.dailyCap ?? 10);
+      setBundleWindowMinutes(s.emailNotifications.bundleWindowMinutes ?? 15);
+      setLongJobThresholdSeconds(s.emailNotifications.longJobThresholdSeconds ?? 120);
+      setFailedExtractionAlertThreshold(s.emailNotifications.failedExtractionAlertThreshold ?? 5);
+      if (s.emailNotifications.events) {
+        setEmailEvents({
+          pipelineRunFinished: s.emailNotifications.events.pipelineRunFinished ?? true,
+          clusterEligible: s.emailNotifications.events.clusterEligible ?? true,
+          briefReady: s.emailNotifications.events.briefReady ?? true,
+          longManualJobFinished: s.emailNotifications.events.longManualJobFinished ?? true,
+          problemAlerts: s.emailNotifications.events.problemAlerts ?? true,
+          weeklySummary: s.emailNotifications.events.weeklySummary ?? true,
+        });
+      }
+    }
     setRetentionDays(s.retentionDays ?? 180);
   }, [settingsQuery.data]);
 
@@ -289,6 +326,14 @@ export function SettingsPage() {
             .split(/\r?\n/)
             .map((p) => p.trim())
             .filter(Boolean),
+          emailNotifications: {
+            recipientEmail: recipientEmail.trim(),
+            dailyCap: emailDailyCap,
+            bundleWindowMinutes,
+            longJobThresholdSeconds,
+            failedExtractionAlertThreshold,
+            events: emailEvents,
+          },
           retentionDays,
         }),
       });
@@ -952,11 +997,113 @@ export function SettingsPage() {
           </label>
           <button
             type="submit"
-            className="rounded-lg bg-slate-800 dark:bg-slate-700 text-white px-3 py-1.5 text-xs font-medium sm:col-span-2"
+            className="min-h-[40px] rounded-lg bg-slate-800 dark:bg-slate-700 text-white px-3 py-1.5 text-xs font-medium sm:col-span-2"
           >
             Save Notification Preferences
           </button>
         </form>
+
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold">Email Notifications</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Bundled public-only summaries with quiet hours, daily cap, and event dedupe. Save
+                Settings above after changing these fields.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={testEmailMutation.isPending}
+              onClick={() => testEmailMutation.mutate()}
+              className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" aria-hidden="true" />
+              {testEmailMutation.isPending ? 'Sending...' : 'Send test email'}
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="sm:col-span-2">
+              <label className="block mb-1 font-medium">Recipient Email</label>
+              <input
+                type="email"
+                placeholder="founder@example.com"
+                value={recipientEmail}
+                onChange={(e) => setRecipientEmail(e.target.value)}
+                className="w-full min-h-[40px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block mb-1 font-medium">Daily Email Cap</label>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={emailDailyCap}
+                onChange={(e) => setEmailDailyCap(Number(e.target.value))}
+                className="w-full min-h-[40px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block mb-1 font-medium">Bundle Window (minutes)</label>
+              <input
+                type="number"
+                min={1}
+                max={120}
+                value={bundleWindowMinutes}
+                onChange={(e) => setBundleWindowMinutes(Number(e.target.value))}
+                className="w-full min-h-[40px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block mb-1 font-medium">Long Manual Job Threshold (seconds)</label>
+              <input
+                type="number"
+                min={10}
+                max={3600}
+                value={longJobThresholdSeconds}
+                onChange={(e) => setLongJobThresholdSeconds(Number(e.target.value))}
+                className="w-full min-h-[40px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block mb-1 font-medium">Failed Extraction Alert Threshold</label>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={failedExtractionAlertThreshold}
+                onChange={(e) => setFailedExtractionAlertThreshold(Number(e.target.value))}
+                className="w-full min-h-[40px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2 text-xs pt-1">
+            {(
+              [
+                ['pipelineRunFinished', 'Pipeline run finished'],
+                ['clusterEligible', 'Cluster became eligible'],
+                ['briefReady', 'Brief ready (verdict & evidence plan)'],
+                ['longManualJobFinished', 'Long manual job finished'],
+                ['problemAlerts', 'Problem alerts (connector/LLM/delivery)'],
+                ['weeklySummary', 'Weekly summary (Sunday)'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="inline-flex items-center gap-2 min-h-[36px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={emailEvents[key]}
+                  onChange={(e) =>
+                    setEmailEvents((prev) => ({ ...prev, [key]: e.target.checked }))
+                  }
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
       </section>
 
       {/* Two-Factor Authentication */}

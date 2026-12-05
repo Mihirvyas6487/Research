@@ -18,5 +18,7 @@ export * from './models/KillLog.js';
 export * from './models/ProblemLogEntry.js';
 export * from './models/SavedSearch.js';
 export * from './models/Notification.js';
+export * from './models/NotificationLog.js';
+export * from './models/PipelineRun.js';
 export * from './models/PushSubscription.js';
 export * from './models/AlertRule.js';

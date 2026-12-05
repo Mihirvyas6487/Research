@@ -74,6 +74,25 @@ export const UpdateSettingsSchema = z.object({
   brainNightlyEnabled: z.boolean().optional(),
   brainReserveRpd: z.coerce.number().int().min(0).max(500).optional(),
   geminiLimits: z.record(GeminiModelLimitSchema).optional(),
+  emailNotifications: z
+    .object({
+      recipientEmail: z.string().trim().email().or(z.literal('')).optional(),
+      dailyCap: z.coerce.number().int().min(1).max(100).optional(),
+      bundleWindowMinutes: z.coerce.number().int().min(1).max(120).optional(),
+      longJobThresholdSeconds: z.coerce.number().int().min(10).max(3600).optional(),
+      failedExtractionAlertThreshold: z.coerce.number().int().min(1).max(500).optional(),
+      events: z
+        .object({
+          pipelineRunFinished: z.boolean().optional(),
+          clusterEligible: z.boolean().optional(),
+          briefReady: z.boolean().optional(),
+          longManualJobFinished: z.boolean().optional(),
+          problemAlerts: z.boolean().optional(),
+          weeklySummary: z.boolean().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
   retentionDays: z.coerce.number().int().min(7).max(3650).optional(),
 });
 export type UpdateSettingsInput = z.infer<typeof UpdateSettingsSchema>;
@@ -144,6 +163,21 @@ export interface SettingsDto {
     ranAt: string;
   } | null;
   geminiLimits: Record<string, GeminiModelLimit>;
+  emailNotifications?: {
+    recipientEmail: string;
+    dailyCap: number;
+    bundleWindowMinutes: number;
+    longJobThresholdSeconds: number;
+    failedExtractionAlertThreshold: number;
+    events: {
+      pipelineRunFinished: boolean;
+      clusterEligible: boolean;
+      briefReady: boolean;
+      longManualJobFinished: boolean;
+      problemAlerts: boolean;
+      weeklySummary: boolean;
+    };
+  };
   retentionDays: number;
 }
 

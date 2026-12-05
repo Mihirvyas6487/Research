@@ -1,4 +1,5 @@
-import { Cluster, Settings } from '@painradar/db';
+import { Cluster, Item, LlmUsage, PainRecord, Settings } from '@painradar/db';
+import { finishPipelineRun, startPipelineRun } from './notify/pipelineRuns.js';
 import { Queue, Worker } from 'bullmq';
 import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
@@ -20,6 +21,15 @@ export { processClusterJob } from './jobs/clusterJob.js';
 export { simulateClustering } from './clustering/similarity.js';
 export { runFilterAudit } from './jobs/filterAuditJob.js';
 export { buildClusterDossier } from './brain/dossier.js';
+export {
+  EmailNotificationCoordinator,
+  defaultEmailCoordinator,
+  renderEmailContent,
+  type EmailEventInput,
+  type EmailEventType,
+} from './notify/emailService.js';
+export { createEmailProvider, getEmailConfigStatus } from './notify/emailProvider.js';
+export { startPipelineRun, finishPipelineRun } from './notify/pipelineRuns.js';
 export {
   runPhase3ForBrief,
   runSpeculativeConceptsDryRun,
@@ -137,8 +147,56 @@ export async function startWorker(options?: {
 
   const clusterWorker = new Worker(
     'cluster',
-    async () => {
-      await processClusterJob({ logger });
+    async (job) => {
+      const isScheduled = job.name === 'nightly-cluster';
+      const run = await startPipelineRun(
+        isScheduled ? 'scheduled' : 'manual',
+        isScheduled ? 'scheduled_cycle' : 'clustering',
+      );
+      try {
+        const res = await processClusterJob({ logger });
+        const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const [sourceAgg, passedFilter, extracted, failedExtractions, painRecords, usageAgg] =
+          await Promise.all([
+            Item.aggregate<{ _id: string; count: number }>([
+              { $match: { createdAt: { $gte: since24h } } },
+              { $group: { _id: '$source', count: { $sum: 1 } } },
+            ]),
+            Item.countDocuments({
+              createdAt: { $gte: since24h },
+              status: { $in: ['queued_for_extraction', 'extracted', 'extraction_failed'] },
+            }),
+            Item.countDocuments({ createdAt: { $gte: since24h }, status: 'extracted' }),
+            Item.countDocuments({ createdAt: { $gte: since24h }, status: 'extraction_failed' }),
+            PainRecord.countDocuments({ createdAt: { $gte: since24h }, isLatest: true }),
+            LlmUsage.aggregate<{ totalCalls: number }>([
+              { $match: { createdAt: { $gte: since24h } } },
+              { $group: { _id: null, totalCalls: { $sum: '$requests' } } },
+            ]),
+          ]);
+
+        const fetchedBySource: Record<string, number> = {};
+        for (const row of sourceAgg) {
+          fetchedBySource[row._id] = row.count;
+        }
+
+        await finishPipelineRun(String(run._id), {
+          status: 'completed',
+          counts: {
+            fetchedBySource,
+            passedFilter,
+            extracted,
+            painRecords,
+            failedExtractions,
+            clustersCreatedOrChanged: res.clustersCreated + res.clustersUpdated,
+            llmCallsUsed: usageAgg[0]?.totalCalls ?? 0,
+          },
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        await finishPipelineRun(String(run._id), { status: 'failed', errors: [msg] });
+        throw err;
+      }
     },
     { connection: redis, concurrency: 1 },
   );
@@ -227,7 +285,7 @@ export async function startWorker(options?: {
   await digestQueue.add(
     'weekly-digest',
     {},
-    { repeat: { pattern: '0 9 * * 1' }, jobId: 'weekly-digest' },
+    { repeat: { pattern: '0 9 * * 0' }, jobId: 'weekly-digest' },
   );
 
   fetchWorker.on('failed', (job, err) => {

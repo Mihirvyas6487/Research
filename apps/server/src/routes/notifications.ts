@@ -1,4 +1,4 @@
-import { AlertRule, Notification, PushSubscription, User } from '@painradar/db';
+import { AlertRule, Notification, NotificationLog, PushSubscription, Settings, User } from '@painradar/db';
 import {
   AlertRuleTypeSchema,
   MarkNotificationsReadSchema,
@@ -6,6 +6,7 @@ import {
   UpdateNotificationPrefsSchema,
   UpsertAlertRulesSchema,
 } from '@painradar/shared';
+import { createEmailProvider, getEmailConfigStatus } from '@painradar/worker';
 import { Router, type Router as ExpressRouter } from 'express';
 import webpush from 'web-push';
 import { getEnv } from '../config/env.js';
@@ -116,6 +117,39 @@ alertRulesRouter.put(
 pushRouter.get('/vapid-key', (_req, res) => {
   const env = getEnv();
   res.json({ publicKey: env.VAPID_PUBLIC_KEY || null });
+});
+
+pushRouter.get('/status', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const env = getEnv();
+    const missingEnvVars: string[] = [];
+    if (!env.VAPID_PUBLIC_KEY?.trim()) missingEnvVars.push('VAPID_PUBLIC_KEY');
+    if (!env.VAPID_PRIVATE_KEY?.trim()) missingEnvVars.push('VAPID_PRIVATE_KEY');
+    if (!env.VAPID_SUBJECT?.trim()) missingEnvVars.push('VAPID_SUBJECT');
+
+    const [subscriptionCount, recentFailures] = await Promise.all([
+      PushSubscription.countDocuments({ userId: req.user!.id }),
+      NotificationLog.find({ status: 'failed' }).sort({ sentAt: -1 }).limit(10).lean(),
+    ]);
+
+    res.json({
+      push: {
+        configured: Boolean(env.VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim()),
+        missingEnvVars,
+        subscriptionCount,
+      },
+      email: getEmailConfigStatus(process.env),
+      recentDeliveryFailures: recentFailures.map((f) => ({
+        id: String(f._id),
+        channel: f.channel,
+        eventType: f.eventType,
+        error: f.error ?? 'Unknown error',
+        sentAt: f.sentAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 pushRouter.get('/subscriptions', async (req: AuthenticatedRequest, res, next) => {
@@ -256,3 +290,53 @@ notificationsRouter.patch(
     }
   },
 );
+
+notificationsRouter.post('/test-email', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const [settings, user] = await Promise.all([
+      Settings.findOne({ singletonKey: 'global' }).lean(),
+      User.findById(req.user!.id).lean(),
+    ]);
+    const recipient = settings?.emailNotifications?.recipientEmail?.trim() || user?.email || '';
+    if (!recipient) {
+      throw new AppError(400, 'NO_RECIPIENT', 'Configure a recipient email in Settings first');
+    }
+
+    const provider = createEmailProvider(process.env);
+    const baseUrl = (
+      process.env.APP_BASE_URL ||
+      getEnv().CLIENT_ORIGIN ||
+      'http://localhost:5173'
+    ).replace(/\/$/, '');
+
+    await provider.send({
+      to: recipient,
+      subject: '[PainRadar] Test Email Notification',
+      text: `PainRadar email delivery is configured and working.\n\nOpen Settings: ${baseUrl}/settings`,
+      html: `<p>PainRadar email delivery is configured and working.</p><p><a href="${baseUrl}/settings">Open Settings</a></p>`,
+    });
+
+    await NotificationLog.create({
+      eventKey: `test-email:${Date.now()}`,
+      eventType: 'test',
+      channel: 'email',
+      status: 'sent',
+      recipient,
+      subject: '[PainRadar] Test Email Notification',
+      sentAt: new Date(),
+    });
+
+    res.json({ ok: true, recipient, provider: provider.name });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await NotificationLog.create({
+      eventKey: `test-email-fail:${Date.now()}`,
+      eventType: 'test',
+      channel: 'email',
+      status: 'failed',
+      error: msg,
+      sentAt: new Date(),
+    }).catch(() => undefined);
+    next(new AppError(400, 'EMAIL_SEND_FAILED', msg));
+  }
+});
