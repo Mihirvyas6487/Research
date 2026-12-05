@@ -68,6 +68,9 @@ export function createEmailProvider(env: NodeJS.ProcessEnv = process.env): Email
       host: env.SMTP_HOST!.trim(),
       port,
       secure,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: {
         user: env.SMTP_USER!.trim(),
         pass: env.SMTP_PASS!.trim(),
