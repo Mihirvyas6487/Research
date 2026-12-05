@@ -4,6 +4,10 @@ import { isRedisReady } from '../config/redis.js';
 
 export const healthRouter: ExpressRouter = Router();
 
+healthRouter.get('/', (_req, res) => {
+  res.json({ status: 'ok', service: 'painradar-server', timestamp: new Date().toISOString() });
+});
+
 healthRouter.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'painradar-server', timestamp: new Date().toISOString() });
 });
