@@ -1,10 +1,19 @@
 import { z } from 'zod';
 
-export const ANALYSIS_SCHEMA_VERSION = 'v2.1';
+export const ANALYSIS_SCHEMA_VERSION = 'v2.2';
 export const CONCEPTS_SCHEMA_VERSION = 'v2.0';
-export const CRITIC_SCHEMA_VERSION = 'v2.0';
+export const CRITIC_SCHEMA_VERSION = 'v2.1';
 export const VALIDATION_SCHEMA_VERSION = 'v2.0';
-export const EVIDENCE_PLAN_SCHEMA_VERSION = 'v1.0';
+export const EVIDENCE_PLAN_SCHEMA_VERSION = 'v2.0';
+
+export const HoldTypeSchema = z.enum([
+  'pain_evidence_missing',
+  'payment_evidence_missing',
+  'scope_mixed',
+  'product_feedback_only',
+  'other',
+]);
+export type HoldType = z.infer<typeof HoldTypeSchema>;
 
 export const StageStatusSchema = z.enum(['pending', 'done', 'failed_retryable']);
 export type StageStatus = z.infer<typeof StageStatusSchema>;
@@ -28,6 +37,7 @@ export const ConstraintProfileSchema = z.object({
   locationAndMarket: z.string().trim().min(1),
   distribution: z.string().trim().min(1),
   restrictions: z.string().trim().min(1),
+  skills: z.string().trim().optional().default(''),
   advantages: z.string().trim().optional().default(''),
   avoidDomains: z.string().trim().optional().default(''),
 });
@@ -41,6 +51,7 @@ export const DEFAULT_CONSTRAINT_PROFILE: ConstraintProfile = {
   locationAndMarket: 'Based in India, selling globally',
   distribution: 'Reachable through online communities',
   restrictions: 'No hardware or sales team',
+  skills: '',
   advantages: '',
   avoidDomains: '',
 };
@@ -118,7 +129,7 @@ export const ValidationPlanSchema = z.object({
 });
 export type ValidationPlan = z.infer<typeof ValidationPlanSchema>;
 
-export const EvidencePlanSchema = z.object({
+export const EvidencePlanV1Schema = z.object({
   evidence_needed: z.array(z.string().trim().min(1)).min(1),
   collection_channels: z
     .array(
@@ -132,6 +143,59 @@ export const EvidencePlanSchema = z.object({
   interview_targets: z.array(z.string().trim().min(1)).min(1),
   interview_questions: z.array(z.string().trim().min(1)).length(5),
 });
+export type EvidencePlanV1 = z.infer<typeof EvidencePlanV1Schema>;
+
+export const EvidencePlanStageSchema = z.enum([
+  '1_prevalence_and_severity',
+  '2_current_coping_and_spend',
+  '3_willingness_and_authority_to_pay',
+]);
+
+export const EvidencePlanV2Schema = z.object({
+  evidence_needed: z
+    .array(
+      z.object({
+        addresses: z.string().trim().min(1),
+        stage: EvidencePlanStageSchema,
+        description: z.string().trim().min(1),
+        proposed_threshold: z.string().trim().min(1),
+        rationale: z.string().trim().min(1),
+      }),
+    )
+    .min(1),
+  collection_channels: z
+    .array(
+      z.object({
+        channel_type: z.string().trim().min(1),
+        name: z.string().trim().min(1),
+        why_relevant: z.string().trim().min(1),
+        search_phrases: z.array(z.string().trim().min(1)).min(1),
+        verify_exists: z.boolean().default(true),
+      }),
+    )
+    .min(1),
+  interview_targets: z
+    .array(
+      z.object({
+        role: z.string().trim().min(1),
+        why_this_role: z.string().trim().min(1),
+        record_ids: z.array(z.string().trim().min(1)).min(1),
+      }),
+    )
+    .min(1),
+  interview_questions: z
+    .array(
+      z.object({
+        question: z.string().trim().min(1),
+        purpose: z.string().trim().min(1),
+      }),
+    )
+    .length(5),
+  stop_criteria: z.array(z.string().trim().min(1)).min(1),
+});
+export type EvidencePlanV2 = z.infer<typeof EvidencePlanV2Schema>;
+
+export const EvidencePlanSchema = z.union([EvidencePlanV2Schema, EvidencePlanV1Schema]);
 export type EvidencePlan = z.infer<typeof EvidencePlanSchema>;
 
 export interface BriefConceptEntry {
@@ -216,6 +280,7 @@ export const AnalysisV2Schema = z.object({
   claims: z.array(AnalysisClaimSchema).default([]),
   missing_evidence: z.array(z.string().trim()).default([]),
   verdict: BrainVerdictSchema,
+  hold_type: HoldTypeSchema.nullable().optional(),
   verdict_reason: z.string().trim().min(1),
 });
 export type AnalysisV2 = z.infer<typeof AnalysisV2Schema>;
@@ -253,6 +318,7 @@ export interface OpportunityBriefDto {
   dossierHash: string;
   analysis: AnalysisV2 | null;
   verdict: BrainVerdict | null;
+  holdType?: HoldType | null;
   verdictReason: string | null;
   downgradedFromProceed: boolean;
   isDryRun?: boolean;
@@ -262,6 +328,7 @@ export interface OpportunityBriefDto {
   evidencePlanStatus?: StageStatus | null;
   concepts?: BriefConceptEntry[];
   evidencePlan?: EvidencePlan | null;
+  evidencePlanWarnings?: string[];
   evidencePlanError?: string | null;
   phase3CallCount?: number;
   errorCode: string | null;

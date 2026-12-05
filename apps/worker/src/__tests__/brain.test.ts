@@ -653,13 +653,13 @@ describe('Phase 2 Brain: Dossier, Eligibility, Analysis, Validation & Gate', () 
     expect(savedBriefs[0]?.errorCode).toBeNull();
   });
 
-  it('loads analysis.v2.1 prompt with new fields/rules, bumps ANALYSIS_SCHEMA_VERSION, and truncates fallback titles at word boundary', () => {
-    expect(ANALYSIS_SCHEMA_VERSION).toBe('v2.1');
-    const p = loadPrompt('analysis', 'v2.1');
-    expect(p.content).toContain('cluster_label');
-    expect(p.content).toContain('sub_problems');
-    expect(p.content).toContain('cluster_coherence');
-    expect(p.content).toContain('analogy or reference point');
+  it('loads analysis.v2.2 prompt with hold_type, bumps ANALYSIS_SCHEMA_VERSION, and truncates fallback titles at word boundary', () => {
+    expect(ANALYSIS_SCHEMA_VERSION).toBe('v2.2');
+    const p21 = loadPrompt('analysis', 'v2.1');
+    expect(p21.content).toContain('cluster_label');
+    const p22 = loadPrompt('analysis', 'v2.2');
+    expect(p22.content).toContain('hold_type');
+    expect(p22.content).toContain('payment_evidence_missing');
 
     const longPain =
       'Managing context across multiple parallel AI agent sessions and repositories is frustrating';

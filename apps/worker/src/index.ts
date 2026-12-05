@@ -27,6 +27,7 @@ export {
   validateAndNormalizeCriticOutput,
   validateValidationPlanOutput,
   validateEvidencePlanOutput,
+  detectSolutionWordWarnings,
   checkConceptsOverlap,
 } from './brain/phase3.js';
 export {

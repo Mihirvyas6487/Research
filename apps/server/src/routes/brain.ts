@@ -163,6 +163,9 @@ brainRouter.get('/briefs', async (req, res, next) => {
     if (typeof req.query.status === 'string' && req.query.status) {
       filter.status = req.query.status;
     }
+    if (typeof req.query.holdType === 'string' && req.query.holdType) {
+      filter.holdType = req.query.holdType;
+    }
 
     const briefs = await OpportunityBrief.find(filter).sort({ updatedAt: -1 }).lean();
     const clusterIds = Array.from(new Set(briefs.map((b) => b.clusterId)));
@@ -186,6 +189,7 @@ brainRouter.get('/briefs', async (req, res, next) => {
           dossierHash: b.dossierHash,
           analysis: b.analysis,
           verdict: b.verdict,
+          holdType: b.holdType ?? b.analysis?.hold_type ?? null,
           verdictReason: b.verdictReason,
           downgradedFromProceed: Boolean(b.downgradedFromProceed),
           isDryRun: Boolean(b.isDryRun),
@@ -195,6 +199,7 @@ brainRouter.get('/briefs', async (req, res, next) => {
           evidencePlanStatus: b.evidencePlanStatus ?? null,
           concepts: b.concepts ?? [],
           evidencePlan: b.evidencePlan ?? null,
+          evidencePlanWarnings: b.evidencePlanWarnings ?? [],
           evidencePlanError: b.evidencePlanError ?? null,
           phase3CallCount: b.phase3CallCount ?? 0,
           errorCode: b.errorCode ?? null,
@@ -263,6 +268,7 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
         dossierHash: brief.dossierHash,
         analysis: brief.analysis,
         verdict: brief.verdict,
+        holdType: brief.holdType ?? brief.analysis?.hold_type ?? null,
         verdictReason: brief.verdictReason,
         downgradedFromProceed: Boolean(brief.downgradedFromProceed),
         isDryRun: Boolean(brief.isDryRun),
@@ -272,6 +278,7 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
         evidencePlanStatus: brief.evidencePlanStatus ?? null,
         concepts: brief.concepts ?? [],
         evidencePlan: brief.evidencePlan ?? null,
+        evidencePlanWarnings: brief.evidencePlanWarnings ?? [],
         evidencePlanError: brief.evidencePlanError ?? null,
         phase3CallCount: brief.phase3CallCount ?? 0,
         errorCode: brief.errorCode ?? null,

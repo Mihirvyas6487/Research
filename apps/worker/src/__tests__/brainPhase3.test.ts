@@ -20,11 +20,16 @@ vi.mock('@painradar/db', () => ({
         llmTier: 'free',
         llmModels: { extraction: 'gemini-3.5-flash-lite', analysis: 'gemini-2.5-flash' },
         promptVersions: {
-          analysis: 'v2.1',
+          analysis: 'v2.2',
           concepts: 'v2',
-          critic: 'v2',
+          critic: 'v2.1',
           validation: 'v2',
-          evidencePlan: 'v1',
+          evidencePlan: 'v2',
+        },
+        constraintProfile: {
+          skills: 'MERN, Python',
+          advantages: '',
+          avoidDomains: 'Hardware, IoT',
         },
         thresholds: { conceptOverlapMax: 0.4 },
         brainEligibility: {
@@ -85,11 +90,15 @@ vi.mock('@painradar/db', () => ({
 
 import {
   checkConceptsOverlap,
+  detectSolutionWordWarnings,
   runPhase3ForBrief,
   runSpeculativeConceptsDryRun,
   validateAndNormalizeCriticOutput,
   validateConceptsOutput,
+  validateEvidencePlanOutput,
 } from '../brain/phase3.js';
+import { validateAndFilterAnalysisClaims } from '../jobs/brainJob.js';
+import { loadPrompt } from '../llm/promptRegistry.js';
 import { GatewayHttpError } from '../llm/gateway.js';
 
 const logger = pino({ level: 'silent' });
@@ -255,14 +264,50 @@ function makeValidationPlanJson() {
   });
 }
 
-function makeEvidencePlanJson() {
+function makeEvidencePlanJson(withSolutionWord = false) {
   return JSON.stringify({
-    evidence_needed: ['At least 3 non-builder authors mentioning budget or paid tools'],
-    collection_channels: [
-      { source: 'hn', search_phrases: ['claude code multiple sessions'], communities: ['Ask HN'] },
+    evidence_needed: [
+      {
+        addresses: 'Payment signal',
+        stage: '1_prevalence_and_severity',
+        description: 'Confirm how often developers lose track of parallel agent sessions',
+        proposed_threshold: 'At least 5 of 8 interviewed developers report weekly occurrence',
+        rationale: 'Establishes whether friction is recurring rather than rare',
+      },
+      {
+        addresses: 'Payment signal',
+        stage: '3_willingness_and_authority_to_pay',
+        description: withSolutionWord
+          ? 'Check whether they pay for any existing tool or dashboard'
+          : 'Check whether they have paid for workflow helpers or spent >2 hrs/wk coping',
+        proposed_threshold: 'At least 3 of 8 have spent money or significant time coping',
+        rationale: 'Separates mild annoyance from funded pain',
+      },
     ],
-    interview_targets: ['Senior developers using 2+ AI coding tools'],
-    interview_questions: ['Q1?', 'Q2?', 'Q3?', 'Q4?', 'Q5?'],
+    collection_channels: [
+      {
+        channel_type: 'subreddit',
+        name: 'r/ClaudeAI',
+        why_relevant: 'Active discussions of running parallel coding sessions',
+        search_phrases: ['running multiple claude sessions', 'losing track of sessions'],
+        verify_exists: true,
+      },
+    ],
+    interview_targets: [
+      {
+        role: 'Solo developers running multiple AI coding sessions',
+        why_this_role: 'Directly mentioned in segment and cited records',
+        record_ids: ['rec-1', 'rec-3'],
+      },
+    ],
+    interview_questions: [
+      { question: 'Do you ever run more than one coding session at a time, and how often?', purpose: 'Whether and when' },
+      { question: 'Tell me about the last time you switched between multiple sessions.', purpose: 'Last time' },
+      { question: 'What did you do to keep track of what each session was doing?', purpose: 'What they did' },
+      { question: 'Roughly how much time did that cost you that week?', purpose: 'Time cost' },
+      { question: 'Have you tried or paid for anything to help—roughly, if comfortable?', purpose: 'Tried or paid for' },
+    ],
+    stop_criteria: ['Fewer than 2 of 8 interviewed developers report weekly coordination friction'],
   });
 }
 
@@ -458,11 +503,11 @@ describe('Phase 3: Concepts, Critic, Validation Plan, Evidence Plan & Speculativ
     expect(dropRes.status).toBe('skipped');
     expect(generateJson).not.toHaveBeenCalled();
 
-    // Hold brief -> evidence plan
+    // Hold brief -> evidence plan v2 + solution word warning (non-fatal)
     mockBriefDoc!.verdict = 'hold';
     mockBriefDoc!.status = 'hold';
     generateJson.mockResolvedValueOnce({
-      text: makeEvidencePlanJson(),
+      text: makeEvidencePlanJson(true),
       inputTokens: 10,
       outputTokens: 10,
       model: 'm',
@@ -474,6 +519,7 @@ describe('Phase 3: Concepts, Critic, Validation Plan, Evidence Plan & Speculativ
     });
     expect(holdRes1.status).toBe('completed');
     expect(mockBriefDoc!.evidencePlanStatus).toBe('done');
+    expect((mockBriefDoc!.evidencePlanWarnings as string[]).length).toBeGreaterThan(0);
     expect(mockBriefDoc!.concepts).toEqual([]);
     expect(generateJson).toHaveBeenCalledTimes(1);
 
@@ -513,5 +559,51 @@ describe('Phase 3: Concepts, Critic, Validation Plan, Evidence Plan & Speculativ
     expect(generateJson).toHaveBeenCalledTimes(4);
     expect(createdKillLogs).toHaveLength(0);
     expect(mockBriefDoc!.status).toBe('dry_run');
+  });
+
+  it('validates evidence-plan.v2 coverage, detects solution words, sets hold_type on analysis.v2.2, and loads critic.v2.1 skills rule', () => {
+    // Uncovered missing_evidence fails v2 validation
+    const missingCoverage = validateEvidencePlanOutput(
+      makeEvidencePlanJson(false),
+      'v2',
+      ['Payment signal', 'Completely uncovered item'],
+    );
+    expect(missingCoverage.valid).toBe(false);
+    expect(missingCoverage.errorSummary).toContain('Completely uncovered item');
+
+    // Clean v2 output has 0 warnings; solution-word output triggers non-fatal warning
+    const cleanV2 = validateEvidencePlanOutput(makeEvidencePlanJson(false), 'v2', ['Payment signal']);
+    expect(cleanV2.valid).toBe(true);
+    expect(cleanV2.warnings).toHaveLength(0);
+    expect(detectSolutionWordWarnings(cleanV2.plan!)).toHaveLength(0);
+
+    // analysis.v2.2 hold_type & product_feedback_only
+    const allPfAnalysis = validateAndFilterAnalysisClaims(
+      JSON.stringify({
+        cluster_label: 'Slack feedback',
+        problem_as_job_to_be_done: 'When evaluating, I want privacy info, so I trust it.',
+        segment: 'Slack users',
+        frequency_and_severity: '2 records (rec-1)',
+        alternatives_in_evidence: [],
+        disconfirming_evidence: [],
+        product_feedback: [{ point: 'Privacy', record_ids: ['rec-1'] }],
+        sub_problems: [],
+        cluster_coherence: 'coherent',
+        gap_hypothesis: 'Hypothesis',
+        evidence_strength: 'weak',
+        claims: [{ claim: 'Privacy', record_ids: ['rec-1'] }],
+        missing_evidence: [],
+        verdict: 'hold',
+        hold_type: 'other',
+        verdict_reason: 'Feedback only',
+      }),
+      new Set(['rec-1']),
+    );
+    expect(allPfAnalysis.valid).toBe(true);
+    expect(allPfAnalysis.analysis?.hold_type).toBe('product_feedback_only');
+
+    // critic.v2.1 includes skills != unfair advantage rule
+    const criticV21 = loadPrompt('critic', 'v2.1');
+    expect(criticV21.content).toContain('Skills alone');
   });
 });

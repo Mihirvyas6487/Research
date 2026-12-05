@@ -14,7 +14,8 @@ import {
   CriticRawOutputSchema,
   DEFAULT_CONSTRAINT_PROFILE,
   EVIDENCE_PLAN_SCHEMA_VERSION,
-  EvidencePlanSchema,
+  EvidencePlanV1Schema,
+  EvidencePlanV2Schema,
   VALIDATION_SCHEMA_VERSION,
   ValidationPlanSchema,
   type AnalysisV2,
@@ -23,6 +24,7 @@ import {
   type ConstraintProfile,
   type CriticOutput,
   type EvidencePlan,
+  type EvidencePlanV2,
   type ValidationPlan,
 } from '@painradar/shared';
 import type { Logger } from 'pino';
@@ -188,6 +190,78 @@ export const EVIDENCE_PLAN_RESPONSE_SCHEMA: Record<string, unknown> = {
     'collection_channels',
     'interview_targets',
     'interview_questions',
+  ],
+};
+
+export const EVIDENCE_PLAN_V2_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: 'OBJECT',
+  properties: {
+    evidence_needed: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          addresses: { type: 'STRING' },
+          stage: {
+            type: 'STRING',
+            enum: [
+              '1_prevalence_and_severity',
+              '2_current_coping_and_spend',
+              '3_willingness_and_authority_to_pay',
+            ],
+          },
+          description: { type: 'STRING' },
+          proposed_threshold: { type: 'STRING' },
+          rationale: { type: 'STRING' },
+        },
+        required: ['addresses', 'stage', 'description', 'proposed_threshold', 'rationale'],
+      },
+    },
+    collection_channels: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          channel_type: { type: 'STRING' },
+          name: { type: 'STRING' },
+          why_relevant: { type: 'STRING' },
+          search_phrases: { type: 'ARRAY', items: { type: 'STRING' } },
+          verify_exists: { type: 'BOOLEAN' },
+        },
+        required: ['channel_type', 'name', 'why_relevant', 'search_phrases', 'verify_exists'],
+      },
+    },
+    interview_targets: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          role: { type: 'STRING' },
+          why_this_role: { type: 'STRING' },
+          record_ids: { type: 'ARRAY', items: { type: 'STRING' } },
+        },
+        required: ['role', 'why_this_role', 'record_ids'],
+      },
+    },
+    interview_questions: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          question: { type: 'STRING' },
+          purpose: { type: 'STRING' },
+        },
+        required: ['question', 'purpose'],
+      },
+    },
+    stop_criteria: { type: 'ARRAY', items: { type: 'STRING' } },
+  },
+  required: [
+    'evidence_needed',
+    'collection_channels',
+    'interview_targets',
+    'interview_questions',
+    'stop_criteria',
   ],
 };
 
@@ -425,9 +499,28 @@ export function validateValidationPlanOutput(rawText: string): {
   return { valid: true, plan: parsed.data, errorSummary: '' };
 }
 
-export function validateEvidencePlanOutput(rawText: string): {
+const SOLUTION_WORD_REGEX = /\b(tool|tooling|tools|platform|platforms|dashboard|dashboards|app|apps)\b/gi;
+
+export function detectSolutionWordWarnings(plan: EvidencePlan): string[] {
+  const text = JSON.stringify(plan);
+  const matches = new Set<string>();
+  for (const m of text.matchAll(SOLUTION_WORD_REGEX)) {
+    if (m[1]) matches.add(m[1].toLowerCase());
+  }
+  if (matches.size === 0) return [];
+  return [
+    `Solution words detected in evidence plan (review for neutrality): ${Array.from(matches).join(', ')}`,
+  ];
+}
+
+export function validateEvidencePlanOutput(
+  rawText: string,
+  version = 'v2',
+  missingEvidence: string[] = [],
+): {
   valid: boolean;
   plan: EvidencePlan | null;
+  warnings: string[];
   errorSummary: string;
 } {
   let parsedJson: unknown;
@@ -437,21 +530,75 @@ export function validateEvidencePlanOutput(rawText: string): {
     return {
       valid: false,
       plan: null,
+      warnings: [],
       errorSummary: err instanceof Error ? err.message : 'Invalid JSON output',
     };
   }
 
-  const parsed = EvidencePlanSchema.safeParse(parsedJson);
+  if (version === 'v1') {
+    const parsed = EvidencePlanV1Schema.safeParse(parsedJson);
+    if (!parsed.success) {
+      return {
+        valid: false,
+        plan: null,
+        warnings: [],
+        errorSummary: parsed.error.issues
+          .map((i) => `${i.path.join('.')}: ${i.message}`)
+          .join('; '),
+      };
+    }
+    return {
+      valid: true,
+      plan: parsed.data,
+      warnings: detectSolutionWordWarnings(parsed.data),
+      errorSummary: '',
+    };
+  }
+
+  const parsed = EvidencePlanV2Schema.safeParse(parsedJson);
   if (!parsed.success) {
     return {
       valid: false,
       plan: null,
+      warnings: [],
       errorSummary: parsed.error.issues
         .map((i) => `${i.path.join('.')}: ${i.message}`)
         .join('; '),
     };
   }
-  return { valid: true, plan: parsed.data, errorSummary: '' };
+
+  if (missingEvidence.length > 0) {
+    const addressedTexts = parsed.data.evidence_needed.map((e) => e.addresses.toLowerCase());
+    const uncovered = missingEvidence.filter((me) => {
+      const lower = me.toLowerCase().trim();
+      return !addressedTexts.some(
+        (addr) => addr.includes(lower) || lower.includes(addr),
+      );
+    });
+    if (uncovered.length > 0) {
+      return {
+        valid: false,
+        plan: null,
+        warnings: [],
+        errorSummary: `missing_evidence items not addressed: ${uncovered.join('; ')}`,
+      };
+    }
+  }
+
+  const normalized: EvidencePlanV2 = {
+    ...parsed.data,
+    collection_channels: parsed.data.collection_channels.map((ch) => ({
+      ...ch,
+      verify_exists: true,
+    })),
+  };
+
+  return {
+    valid: true,
+    plan: normalized,
+    warnings: detectSolutionWordWarnings(normalized),
+    errorSummary: '',
+  };
 }
 
 function resolveStageModel(
@@ -655,7 +802,7 @@ export async function runPhase3ForBrief(
       return { status: 'skipped_hold', phase3CallCount: brief.phase3CallCount ?? 0 };
     }
 
-    const epVersion = settings?.promptVersions?.evidencePlan?.trim() || 'v1';
+    const epVersion = settings?.promptVersions?.evidencePlan?.trim() || 'v2';
     const epPrompt = loadPrompt('evidence-plan', epVersion);
 
     if (
@@ -669,18 +816,30 @@ export async function runPhase3ForBrief(
 
     const temp = settings?.brainTemperatures?.evidencePlan ?? 0.3;
     const model = resolveStageModel(settings, 'evidencePlan');
+    const pfIds = getProductFeedbackIds(brief.analysis);
+    const citedRecords = built.dossier.records
+      .filter((r) => !pfIds.has(r.id))
+      .map((r) => ({
+        id: r.id,
+        who_has_it: r.whoHasIt ?? null,
+        painStatement: r.painStatement,
+        verifiedQuote: r.verifiedQuote,
+      }));
     const userPrompt = JSON.stringify(
       {
         cluster_label: brief.analysis.cluster_label,
+        segment: brief.analysis.segment,
         verdict_reason: brief.verdictReason ?? brief.analysis.verdict_reason,
         missing_evidence: brief.analysis.missing_evidence,
         sub_problems: brief.analysis.sub_problems ?? [],
+        cited_records: citedRecords,
       },
       null,
       2,
     );
     const inputHash = crypto.createHash('sha256').update(userPrompt).digest('hex');
 
+    let lastWarnings: string[] = [];
     const res = await generateWithOneRepair<EvidencePlan>({
       gateway: deps.gateway,
       systemPrompt: epPrompt.content,
@@ -688,7 +847,10 @@ export async function runPhase3ForBrief(
       promptVersion: epPrompt.version,
       promptContentHash: epPrompt.contentHash,
       responseSchemaVersion: EVIDENCE_PLAN_SCHEMA_VERSION,
-      responseSchema: EVIDENCE_PLAN_RESPONSE_SCHEMA,
+      responseSchema:
+        epPrompt.version === 'v1'
+          ? EVIDENCE_PLAN_RESPONSE_SCHEMA
+          : EVIDENCE_PLAN_V2_RESPONSE_SCHEMA,
       temperature: temp,
       isPrivate: built.dossier.hasPrivateSource,
       llmTier,
@@ -697,7 +859,12 @@ export async function runPhase3ForBrief(
       remainingCap: PHASE3_STAGE_CALL_CAPS.evidencePlan,
       forceBypassCache: deps.force,
       validate: (raw) => {
-        const v = validateEvidencePlanOutput(raw);
+        const v = validateEvidencePlanOutput(
+          raw,
+          epPrompt.version,
+          brief.analysis?.missing_evidence ?? [],
+        );
+        lastWarnings = v.warnings;
         return { valid: v.valid, value: v.plan, errorSummary: v.errorSummary };
       },
     });
@@ -722,6 +889,7 @@ export async function runPhase3ForBrief(
 
     if (res.ok && res.value) {
       brief.evidencePlan = res.value;
+      brief.evidencePlanWarnings = lastWarnings;
       brief.evidencePlanStatus = 'done';
       brief.evidencePlanError = null;
       brief.evidencePlanDossierHash = brief.dossierHash;
@@ -747,7 +915,7 @@ export async function runPhase3ForBrief(
   }
 
   const conceptsVersion = settings?.promptVersions?.concepts?.trim() || 'v2';
-  const criticVersion = settings?.promptVersions?.critic?.trim() || 'v2';
+  const criticVersion = settings?.promptVersions?.critic?.trim() || 'v2.1';
   const validationVersion = settings?.promptVersions?.validation?.trim() || 'v2';
   const conceptsPrompt = loadPrompt('concepts', conceptsVersion);
   const criticPrompt = loadPrompt('critic', criticVersion);
@@ -890,6 +1058,7 @@ export async function runPhase3ForBrief(
       {
         analysis: brief.analysis,
         concept: entry.concept,
+        constraint_profile: resolveConstraintProfile(settings),
         cited_verified_quotes: citedQuotes,
       },
       null,
@@ -1062,7 +1231,7 @@ export async function runSpeculativeConceptsDryRun(
   const maxOverlap = settings?.thresholds?.conceptOverlapMax ?? 0.4;
 
   const conceptsVersion = settings?.promptVersions?.concepts?.trim() || 'v2';
-  const criticVersion = settings?.promptVersions?.critic?.trim() || 'v2';
+  const criticVersion = settings?.promptVersions?.critic?.trim() || 'v2.1';
   const conceptsPrompt = loadPrompt('concepts', conceptsVersion);
   const criticPrompt = loadPrompt('critic', criticVersion);
 
@@ -1173,7 +1342,12 @@ export async function runSpeculativeConceptsDryRun(
       gateway: deps.gateway,
       systemPrompt: criticPrompt.content,
       userPrompt: JSON.stringify(
-        { analysis: brief.analysis, concept: entry.concept, cited_verified_quotes: citedQuotes },
+        {
+          analysis: brief.analysis,
+          concept: entry.concept,
+          constraint_profile: constraintProfile,
+          cited_verified_quotes: citedQuotes,
+        },
         null,
         2,
       ),

@@ -130,11 +130,11 @@ const SettingsSchema = new Schema<ISettings>(
     },
     promptVersions: {
       extraction: { type: String, default: 'v2.1' },
-      analysis: { type: String, default: 'v2.1' },
+      analysis: { type: String, default: 'v2.2' },
       concepts: { type: String, default: 'v2' },
-      critic: { type: String, default: 'v2' },
+      critic: { type: String, default: 'v2.1' },
       validation: { type: String, default: 'v2' },
-      evidencePlan: { type: String, default: 'v1' },
+      evidencePlan: { type: String, default: 'v2' },
     },
     constraintProfile: {
       team: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.team },
@@ -144,6 +144,7 @@ const SettingsSchema = new Schema<ISettings>(
       locationAndMarket: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.locationAndMarket },
       distribution: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.distribution },
       restrictions: { type: String, default: DEFAULT_CONSTRAINT_PROFILE.restrictions },
+      skills: { type: String, default: '' },
       advantages: { type: String, default: '' },
       avoidDomains: { type: String, default: '' },
     },

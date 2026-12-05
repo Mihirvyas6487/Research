@@ -10,6 +10,7 @@ export interface DossierRecordEntry {
   itemKind: ItemKind;
   source: string;
   authorKey: string;
+  whoHasIt?: string | null;
   painStatement: string;
   verifiedQuote: string;
   evidenceVoice: string | null;
@@ -221,6 +222,7 @@ export async function buildClusterDossier(
       itemKind: deriveItemKind(parent.title),
       source: parent.source,
       authorKey: r.authorKey,
+      whoHasIt: r.whoHasIt ?? null,
       painStatement: r.painStatement,
       verifiedQuote: r.verbatimQuote,
       evidenceVoice: r.evidenceVoice,

@@ -5,6 +5,7 @@ import type {
   BriefConceptEntry,
   BriefStatus,
   EvidencePlan,
+  HoldType,
   StageStatus,
 } from '@painradar/shared';
 
@@ -13,6 +14,7 @@ export interface IOpportunityBrief {
   dossierHash: string;
   analysis: AnalysisV2 | null;
   verdict: BrainVerdict | null;
+  holdType?: HoldType | null;
   verdictReason: string | null;
   downgradedFromProceed: boolean;
   isDryRun: boolean;
@@ -24,6 +26,7 @@ export interface IOpportunityBrief {
   evidencePlanDossierHash?: string | null;
   concepts: BriefConceptEntry[];
   evidencePlan: EvidencePlan | null;
+  evidencePlanWarnings?: string[];
   evidencePlanError?: string | null;
   phase3CallCount: number;
   errorCode: string | null;
@@ -59,6 +62,19 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
     dossierHash: { type: String, required: true, index: true },
     analysis: { type: Schema.Types.Mixed, default: null },
     verdict: { type: String, enum: ['proceed', 'hold', 'drop', null], default: null, index: true },
+    holdType: {
+      type: String,
+      enum: [
+        'pain_evidence_missing',
+        'payment_evidence_missing',
+        'scope_mixed',
+        'product_feedback_only',
+        'other',
+        null,
+      ],
+      default: null,
+      index: true,
+    },
     verdictReason: { type: String, default: null },
     downgradedFromProceed: { type: Boolean, default: false },
     isDryRun: { type: Boolean, default: false, index: true },
@@ -97,6 +113,7 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
     evidencePlanDossierHash: { type: String, default: null },
     concepts: { type: [Schema.Types.Mixed], default: [] },
     evidencePlan: { type: Schema.Types.Mixed, default: null },
+    evidencePlanWarnings: { type: [String], default: [] },
     evidencePlanError: { type: String, default: null },
     phase3CallCount: { type: Number, default: 0 },
     errorCode: { type: String, default: null },

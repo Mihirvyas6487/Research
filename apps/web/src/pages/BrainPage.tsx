@@ -29,6 +29,7 @@ export function BrainPage() {
   const [tab, setTab] = useState<'briefs' | 'dry_runs'>('briefs');
   const [verdictFilter, setVerdictFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [holdTypeFilter, setHoldTypeFilter] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const eligibilityQuery = useQuery({
@@ -37,12 +38,13 @@ export function BrainPage() {
   });
 
   const briefsQuery = useQuery({
-    queryKey: ['brain-briefs', tab, verdictFilter, statusFilter],
+    queryKey: ['brain-briefs', tab, verdictFilter, statusFilter, holdTypeFilter],
     queryFn: () => {
       const params = new URLSearchParams();
       params.set('dryRun', tab === 'dry_runs' ? 'true' : 'false');
       if (verdictFilter) params.set('verdict', verdictFilter);
       if (statusFilter && tab === 'briefs') params.set('status', statusFilter);
+      if (holdTypeFilter) params.set('holdType', holdTypeFilter);
       return apiFetch<{ briefs: OpportunityBriefDto[] }>(`/brain/briefs?${params.toString()}`);
     },
   });
@@ -248,6 +250,18 @@ export function BrainPage() {
             <option value="hold">hold</option>
             <option value="drop">drop</option>
           </select>
+          <select
+            value={holdTypeFilter}
+            onChange={(e) => setHoldTypeFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+          >
+            <option value="">All hold types</option>
+            <option value="payment_evidence_missing">Ready for interviews (payment_evidence_missing)</option>
+            <option value="pain_evidence_missing">pain_evidence_missing</option>
+            <option value="scope_mixed">scope_mixed</option>
+            <option value="product_feedback_only">product_feedback_only</option>
+            <option value="other">other</option>
+          </select>
           {tab === 'briefs' && (
             <select
               value={statusFilter}
@@ -305,6 +319,19 @@ export function BrainPage() {
                   </td>
                   <td className="px-4 py-3 text-xs font-semibold uppercase">
                     {b.verdict ?? '—'}
+                    {b.verdict === 'hold' && b.holdType && (
+                      <span
+                        className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] normal-case ${
+                          b.holdType === 'payment_evidence_missing'
+                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-semibold'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {b.holdType === 'payment_evidence_missing'
+                          ? 'Ready for interviews'
+                          : b.holdType}
+                      </span>
+                    )}
                     {b.downgradedFromProceed && (
                       <span className="ml-1.5 rounded bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                         downgraded

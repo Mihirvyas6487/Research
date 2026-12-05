@@ -47,11 +47,11 @@ export const UpdateSettingsSchema = z.object({
   promptVersions: z
     .object({
       extraction: z.enum(['v2', 'v2.1']).optional(),
-      analysis: z.enum(['v2', 'v2.1']).optional(),
+      analysis: z.enum(['v2', 'v2.1', 'v2.2']).optional(),
       concepts: z.enum(['v2']).optional(),
-      critic: z.enum(['v2']).optional(),
+      critic: z.enum(['v2', 'v2.1']).optional(),
       validation: z.enum(['v2']).optional(),
-      evidencePlan: z.enum(['v1']).optional(),
+      evidencePlan: z.enum(['v1', 'v2']).optional(),
     })
     .optional(),
   constraintProfile: ConstraintProfileSchema.partial().optional(),

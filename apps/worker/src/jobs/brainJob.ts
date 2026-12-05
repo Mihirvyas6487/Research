@@ -6,6 +6,7 @@ import {
   type AnalysisV2,
   type BrainVerdict,
   type BriefStatus,
+  type HoldType,
 } from '@painradar/shared';
 import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
@@ -125,6 +126,25 @@ export const ANALYSIS_V2_1_RESPONSE_SCHEMA: Record<string, unknown> = {
     'sub_problems',
     'cluster_coherence',
   ],
+};
+
+export const ANALYSIS_V2_2_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: 'OBJECT',
+  properties: {
+    ...(ANALYSIS_V2_1_RESPONSE_SCHEMA.properties as Record<string, unknown>),
+    hold_type: {
+      type: 'STRING',
+      enum: [
+        'pain_evidence_missing',
+        'payment_evidence_missing',
+        'scope_mixed',
+        'product_feedback_only',
+        'other',
+      ],
+      nullable: true,
+    },
+  },
+  required: [...(ANALYSIS_V2_1_RESPONSE_SCHEMA.required as string[]), 'hold_type'],
 };
 
 function stripJsonFences(raw: string): string {
@@ -249,6 +269,7 @@ export function validateAndFilterAnalysisClaims(
             record_ids: filterIds(sp.record_ids),
           })),
           verdict: 'hold',
+          hold_type: 'product_feedback_only',
           verdict_reason: 'only product-feedback evidence',
         },
         rejectedClaims,
@@ -281,6 +302,14 @@ export function validateAndFilterAnalysisClaims(
       ...sp,
       record_ids: filterIds(sp.record_ids),
     })),
+    hold_type:
+      parsed.data.verdict === 'hold'
+        ? (parsed.data.hold_type ??
+          (parsed.data.cluster_coherence === 'mixed' ||
+          parsed.data.cluster_coherence === 'incoherent'
+            ? 'scope_mixed'
+            : 'other'))
+        : null,
   };
 
   return {
@@ -295,10 +324,16 @@ export function validateAndFilterAnalysisClaims(
 export function applyVerdictGuardrails(
   analysis: AnalysisV2,
   dossier: Pick<ClusterDossier, 'distinctNonBuilderAuthors' | 'allBuilderPitch'>,
-): { verdict: BrainVerdict; verdictReason: string; downgradedFromProceed: boolean } {
+): {
+  verdict: BrainVerdict;
+  holdType: HoldType | null;
+  verdictReason: string;
+  downgradedFromProceed: boolean;
+} {
   if (analysis.verdict !== 'proceed') {
     return {
       verdict: analysis.verdict,
+      holdType: analysis.verdict === 'hold' ? (analysis.hold_type ?? 'other') : null,
       verdictReason: analysis.verdict_reason,
       downgradedFromProceed: false,
     };
@@ -307,6 +342,7 @@ export function applyVerdictGuardrails(
   if (dossier.allBuilderPitch) {
     return {
       verdict: 'hold',
+      holdType: 'pain_evidence_missing',
       verdictReason: `Downgraded from proceed to hold: all records are builder_pitch. (${analysis.verdict_reason})`,
       downgradedFromProceed: true,
     };
@@ -315,6 +351,7 @@ export function applyVerdictGuardrails(
   if (dossier.distinctNonBuilderAuthors < 3) {
     return {
       verdict: 'hold',
+      holdType: 'pain_evidence_missing',
       verdictReason: `Downgraded from proceed to hold: distinct non-builder authors (${dossier.distinctNonBuilderAuthors}) < 3. (${analysis.verdict_reason})`,
       downgradedFromProceed: true,
     };
@@ -322,6 +359,7 @@ export function applyVerdictGuardrails(
 
   return {
     verdict: 'proceed',
+    holdType: null,
     verdictReason: analysis.verdict_reason,
     downgradedFromProceed: false,
   };
@@ -430,10 +468,14 @@ export async function processBrainJob(
     return { status: 'insufficient_evidence' };
   }
 
-  const promptVersion = settings?.promptVersions?.analysis?.trim() || 'v2.1';
+  const promptVersion = settings?.promptVersions?.analysis?.trim() || 'v2.2';
   const prompt = loadPrompt('analysis', promptVersion);
   const responseSchema =
-    prompt.version === 'v2.1' ? ANALYSIS_V2_1_RESPONSE_SCHEMA : ANALYSIS_V2_RESPONSE_SCHEMA;
+    prompt.version === 'v2.2'
+      ? ANALYSIS_V2_2_RESPONSE_SCHEMA
+      : prompt.version === 'v2.1'
+        ? ANALYSIS_V2_1_RESPONSE_SCHEMA
+        : ANALYSIS_V2_RESPONSE_SCHEMA;
 
   const existingBrief = await OpportunityBrief.findOne({
     clusterId: payload.clusterId,
@@ -561,13 +603,14 @@ export async function processBrainJob(
       };
     }
 
-    const { verdict, verdictReason, downgradedFromProceed } = applyVerdictGuardrails(
+    const { verdict, holdType, verdictReason, downgradedFromProceed } = applyVerdictGuardrails(
       validation.analysis,
       built.dossier,
     );
     const finalAnalysis: AnalysisV2 = {
       ...validation.analysis,
       verdict,
+      hold_type: holdType,
       verdict_reason: verdictReason,
     };
 
@@ -606,6 +649,7 @@ export async function processBrainJob(
           ineligibilityReason: built.eligible ? null : built.eligibilityReason,
           analysis: finalAnalysis,
           verdict,
+          holdType,
           verdictReason,
           downgradedFromProceed,
           status: briefStatus,

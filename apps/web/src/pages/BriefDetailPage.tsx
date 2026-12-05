@@ -2,9 +2,19 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BriefConceptEntry,
+  EvidencePlan,
+  EvidencePlanV2,
   OpportunityBriefDto,
   SpeculativeConceptRunDto,
 } from '@painradar/shared';
+
+function isEvidencePlanV2(plan: EvidencePlan): plan is EvidencePlanV2 {
+  return (
+    Array.isArray(plan.evidence_needed) &&
+    plan.evidence_needed.length > 0 &&
+    typeof plan.evidence_needed[0] === 'object'
+  );
+}
 import { ArrowLeft, ExternalLink, FlaskConical } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
@@ -307,6 +317,19 @@ export function BriefDetailPage() {
           <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2.5 py-0.5 text-xs font-semibold uppercase text-indigo-700 dark:text-indigo-300">
             {brief.verdict ?? 'no verdict'}
           </span>
+          {brief.verdict === 'hold' && brief.holdType && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                brief.holdType === 'payment_evidence_missing'
+                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {brief.holdType === 'payment_evidence_missing'
+                ? 'Ready for interviews'
+                : brief.holdType}
+            </span>
+          )}
           <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs">
             {brief.status}
           </span>
@@ -505,41 +528,153 @@ export function BriefDetailPage() {
               Evidence Plan ({brief.evidencePlanStatus ?? 'done'})
             </h2>
           </div>
-          <div>
-            <div className="font-semibold text-slate-500 mb-1">
-              Measurable Evidence Needed to Move to Proceed
+
+          {brief.evidencePlanWarnings && brief.evidencePlanWarnings.length > 0 && (
+            <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              {brief.evidencePlanWarnings.map((w, idx) => (
+                <div key={idx}>{w}</div>
+              ))}
             </div>
-            <ul className="list-disc pl-5 space-y-1">
-              {brief.evidencePlan.evidence_needed.map((ev, idx) => (
-                <li key={idx}>{ev}</li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <div className="font-semibold text-slate-500 mb-1">Where to Collect It</div>
-            <ul className="space-y-1.5">
-              {brief.evidencePlan.collection_channels.map((ch, idx) => (
-                <li key={idx} className="rounded bg-slate-50 dark:bg-slate-950 p-2">
-                  <strong>{ch.source}</strong> · Communities: {ch.communities.join(', ') || 'n/a'} ·
-                  Phrases: <span className="font-mono">{ch.search_phrases.join(', ')}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <span className="font-semibold text-slate-500">Interview targets (roles):</span>{' '}
-            {brief.evidencePlan.interview_targets.join(', ')}
-          </div>
-          <div>
-            <div className="font-semibold text-slate-500 mb-1">
-              5 Past-Behavior Interview Questions
+          )}
+
+          {isEvidencePlanV2(brief.evidencePlan) ? (
+            <div className="space-y-4">
+              <div>
+                <div className="font-semibold text-slate-500 mb-1.5">
+                  Sequenced Evidence Needed (Prevalence → Coping/Spend → Willingness to Pay)
+                </div>
+                <div className="space-y-2">
+                  {brief.evidencePlan.evidence_needed.map((ev, idx) => (
+                    <div key={idx} className="rounded-lg bg-slate-50 dark:bg-slate-950 p-3 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-indigo-100 dark:bg-indigo-950 px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 dark:text-indigo-300">
+                          {ev.stage}
+                        </span>
+                        <span className="text-slate-500">
+                          Addresses: <strong>{ev.addresses}</strong>
+                        </span>
+                      </div>
+                      <div className="text-slate-900 dark:text-slate-100 font-medium">
+                        {ev.description}
+                      </div>
+                      <div>
+                        <span className="rounded bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+                          proposed_threshold: {ev.proposed_threshold}
+                        </span>{' '}
+                        <span className="text-slate-500">— {ev.rationale}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="font-semibold text-slate-500 mb-1.5">Where to Collect It</div>
+                <div className="space-y-2">
+                  {brief.evidencePlan.collection_channels.map((ch, idx) => (
+                    <div key={idx} className="rounded-lg bg-slate-50 dark:bg-slate-950 p-3 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase">
+                          {ch.channel_type}
+                        </span>
+                        <strong>{ch.name}</strong>
+                        {ch.verify_exists && (
+                          <span className="rounded bg-amber-200 dark:bg-amber-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-950 dark:text-amber-100">
+                            verify exists
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-400">{ch.why_relevant}</div>
+                      <div className="font-mono text-[11px] text-slate-500">
+                        Search phrases: {ch.search_phrases.join(' | ')}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="font-semibold text-slate-500 mb-1.5">Interview Targets</div>
+                <ul className="space-y-1.5">
+                  {brief.evidencePlan.interview_targets.map((t, idx) => (
+                    <li key={idx} className="rounded bg-slate-50 dark:bg-slate-950 p-2.5">
+                      <strong>{t.role}</strong> — {t.why_this_role}{' '}
+                      <span className="font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
+                        ({t.record_ids.map((rid) => (
+                          <a key={rid} href={`#record-${rid}`} className="mr-1.5 hover:underline">
+                            {rid}
+                          </a>
+                        ))})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <div className="font-semibold text-slate-500 mb-1.5">
+                  5 Past-Behavior Interview Questions
+                </div>
+                <ol className="list-decimal pl-5 space-y-1.5">
+                  {brief.evidencePlan.interview_questions.map((q, idx) => (
+                    <li key={idx}>
+                      <div className="font-medium text-slate-900 dark:text-slate-100">
+                        {q.question}
+                      </div>
+                      <div className="text-[11px] text-slate-500">Purpose: {q.purpose}</div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div>
+                <div className="font-semibold text-slate-500 mb-1">Stop Criteria (when to drop)</div>
+                <ul className="list-disc pl-5 space-y-0.5 text-rose-700 dark:text-rose-300">
+                  {brief.evidencePlan.stop_criteria.map((sc, idx) => (
+                    <li key={idx}>{sc}</li>
+                  ))}
+                </ul>
+              </div>
             </div>
-            <ol className="list-decimal pl-5 space-y-1">
-              {brief.evidencePlan.interview_questions.map((q, idx) => (
-                <li key={idx}>{q}</li>
-              ))}
-            </ol>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <div className="font-semibold text-slate-500 mb-1">
+                  Measurable Evidence Needed to Move to Proceed
+                </div>
+                <ul className="list-disc pl-5 space-y-1">
+                  {brief.evidencePlan.evidence_needed.map((ev, idx) => (
+                    <li key={idx}>{ev}</li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <div className="font-semibold text-slate-500 mb-1">Where to Collect It</div>
+                <ul className="space-y-1.5">
+                  {brief.evidencePlan.collection_channels.map((ch, idx) => (
+                    <li key={idx} className="rounded bg-slate-50 dark:bg-slate-950 p-2">
+                      <strong>{ch.source}</strong> · Communities: {ch.communities.join(', ') || 'n/a'} ·
+                      Phrases: <span className="font-mono">{ch.search_phrases.join(', ')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Interview targets (roles):</span>{' '}
+                {brief.evidencePlan.interview_targets.join(', ')}
+              </div>
+              <div>
+                <div className="font-semibold text-slate-500 mb-1">
+                  5 Past-Behavior Interview Questions
+                </div>
+                <ol className="list-decimal pl-5 space-y-1">
+                  {brief.evidencePlan.interview_questions.map((q, idx) => (
+                    <li key={idx}>{q}</li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

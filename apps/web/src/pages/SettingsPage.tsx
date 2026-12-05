@@ -73,7 +73,9 @@ export function SettingsPage() {
   const [tempValidation, setTempValidation] = useState(0.4);
   const [tempEvidencePlan, setTempEvidencePlan] = useState(0.3);
   const [extractionPromptVersion, setExtractionPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
-  const [analysisPromptVersion, setAnalysisPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
+  const [analysisPromptVersion, setAnalysisPromptVersion] = useState<'v2' | 'v2.1' | 'v2.2'>('v2.2');
+  const [evidencePlanPromptVersion, setEvidencePlanPromptVersion] = useState<'v1' | 'v2'>('v2');
+  const [criticPromptVersion, setCriticPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
   const [minNonBuilderAuthors, setMinNonBuilderAuthors] = useState(3);
   const [minDistinctItems, setMinDistinctItems] = useState(2);
   const [minRecords, setMinRecords] = useState(5);
@@ -198,7 +200,17 @@ export function SettingsPage() {
       s.promptVersions?.extraction === 'v2' ? 'v2' : 'v2.1',
     );
     setAnalysisPromptVersion(
-      s.promptVersions?.analysis === 'v2' ? 'v2' : 'v2.1',
+      s.promptVersions?.analysis === 'v2'
+        ? 'v2'
+        : s.promptVersions?.analysis === 'v2.1'
+          ? 'v2.1'
+          : 'v2.2',
+    );
+    setEvidencePlanPromptVersion(
+      s.promptVersions?.evidencePlan === 'v1' ? 'v1' : 'v2',
+    );
+    setCriticPromptVersion(
+      s.promptVersions?.critic === 'v2' ? 'v2' : 'v2.1',
     );
     setMinNonBuilderAuthors(s.brainEligibility?.minDistinctNonBuilderAuthors ?? 3);
     setMinDistinctItems(s.brainEligibility?.minDistinctItems ?? 2);
@@ -249,6 +261,8 @@ export function SettingsPage() {
           promptVersions: {
             extraction: extractionPromptVersion,
             analysis: analysisPromptVersion,
+            evidencePlan: evidencePlanPromptVersion,
+            critic: criticPromptVersion,
           },
           brainEligibility: {
             minDistinctNonBuilderAuthors: minNonBuilderAuthors,
@@ -429,10 +443,39 @@ export function SettingsPage() {
             </label>
             <select
               value={analysisPromptVersion}
-              onChange={(e) => setAnalysisPromptVersion(e.target.value as 'v2' | 'v2.1')}
+              onChange={(e) =>
+                setAnalysisPromptVersion(e.target.value as 'v2' | 'v2.1' | 'v2.2')
+              }
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             >
+              <option value="v2.2">v2.2 (hold_type classification — recommended)</option>
               <option value="v2.1">v2.1 (sub-problems, coherence, analogy rule)</option>
+              <option value="v2">v2 (original)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Evidence Plan Prompt Version
+            </label>
+            <select
+              value={evidencePlanPromptVersion}
+              onChange={(e) => setEvidencePlanPromptVersion(e.target.value as 'v1' | 'v2')}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="v2">v2 (3-stage, neutral, grounded targets)</option>
+              <option value="v1">v1 (original)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Critic Prompt Version
+            </label>
+            <select
+              value={criticPromptVersion}
+              onChange={(e) => setCriticPromptVersion(e.target.value as 'v2' | 'v2.1')}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            >
+              <option value="v2.1">v2.1 (skills != unfair advantage)</option>
               <option value="v2">v2 (original)</option>
             </select>
           </div>
@@ -691,10 +734,28 @@ export function SettingsPage() {
               </div>
             ))}
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <p className="text-[11px] text-slate-500">
+            Skills are languages or frameworks you know (not an unfair advantage by themselves); real
+            advantages are domain access, proprietary data, or an existing audience.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="block text-xs font-medium mb-1">
-                Advantages (optional free text)
+                Skills (languages, frameworks)
+              </label>
+              <textarea
+                rows={2}
+                value={constraintProfile.skills ?? ''}
+                onChange={(e) =>
+                  setConstraintProfile((prev) => ({ ...prev, skills: e.target.value }))
+                }
+                placeholder="e.g. Java Spring, MERN, Python..."
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Real Advantages (optional)
               </label>
               <textarea
                 rows={2}
@@ -702,7 +763,7 @@ export function SettingsPage() {
                 onChange={(e) =>
                   setConstraintProfile((prev) => ({ ...prev, advantages: e.target.value }))
                 }
-                placeholder="Domain expertise, existing audience, etc."
+                placeholder="Domain access, audience, proprietary data..."
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
               />
             </div>
