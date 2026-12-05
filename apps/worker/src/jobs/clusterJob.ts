@@ -28,34 +28,93 @@ export async function processClusterJob(deps: {
   const similarityThreshold = settings?.thresholds?.clusterSimilarityMin ?? 0.45;
   const weights: ClusterScoreWeights = settings?.scoringWeights ?? DEFAULT_WEIGHTS;
 
-  // Phase 1: cluster ONLY latest-generation, quote-verified, non-legacy PainRecords
-  const pending = await PainRecord.find({
+  // Re-cluster ALL latest-generation, quote-verified, non-legacy v2.1 PainRecords
+  const allVerifiedV21 = await PainRecord.find({
     isLatest: true,
     quoteVerified: true,
     legacy: { $ne: true },
-    $or: [{ clusterId: { $exists: false } }, { clusterId: null }],
+    promptVersion: 'v2.1',
   }).lean();
 
-  if (pending.length === 0) {
+  const notRelevantIds = allVerifiedV21.filter((r) => r.notRelevant).map((r) => r._id);
+  if (notRelevantIds.length > 0) {
+    await PainRecord.updateMany(
+      { _id: { $in: notRelevantIds } },
+      { $set: { clusterId: null, manualClusterId: null } },
+    );
+  }
+
+  const activeRecords = allVerifiedV21.filter((r) => !r.notRelevant);
+  if (activeRecords.length === 0) {
+    await Cluster.deleteMany({
+      'manualOverrides.membershipLocked': { $ne: true },
+      'manualOverrides.titleLocked': { $ne: true },
+    });
     return { clustersUpdated: 0, clustersCreated: 0 };
   }
 
   const existingClusters = await Cluster.find().lean();
-  const clusterBuckets = existingClusters.map((c) => ({
-    id: String(c._id),
-    title: c.title,
-    summary: c.summary,
-    titleLocked: Boolean(c.manualOverrides?.titleLocked),
-    memberIds: c.memberIds.map(String),
-    vector: tokenizeToVector(`${c.title} ${c.summary}`),
-    dirty: false,
-    isNew: false,
-  }));
+  const existingClusterMap = new Map(existingClusters.map((c) => [String(c._id), c]));
+
+  // Records with a valid manualClusterId stay pinned to that cluster
+  const pinnedByCluster = new Map<string, string[]>();
+  const autoRecords: typeof activeRecords = [];
+
+  for (const r of activeRecords) {
+    const manualCid = r.manualClusterId ? String(r.manualClusterId) : null;
+    if (manualCid && existingClusterMap.has(manualCid)) {
+      const list = pinnedByCluster.get(manualCid) ?? [];
+      list.push(String(r._id));
+      pinnedByCluster.set(manualCid, list);
+    } else {
+      autoRecords.push(r);
+    }
+  }
+
+  // Preserve clusters that are manually locked or have manually pinned records
+  const preservedClusters = existingClusters.filter(
+    (c) =>
+      Boolean(c.manualOverrides?.membershipLocked) ||
+      Boolean(c.manualOverrides?.titleLocked) ||
+      pinnedByCluster.has(String(c._id)),
+  );
+  const preservedIds = new Set(preservedClusters.map((c) => String(c._id)));
+
+  // Delete obsolete auto-generated clusters before re-clustering
+  const obsoleteClusterIds = existingClusters
+    .filter((c) => !preservedIds.has(String(c._id)))
+    .map((c) => c._id);
+  if (obsoleteClusterIds.length > 0) {
+    await Cluster.deleteMany({ _id: { $in: obsoleteClusterIds } });
+  }
+
+  // Clear clusterId on auto-clusterable records so they are freshly assigned
+  if (autoRecords.length > 0) {
+    await PainRecord.updateMany(
+      { _id: { $in: autoRecords.map((r) => r._id) } },
+      { $set: { clusterId: null } },
+    );
+  }
+
+  const clusterBuckets = preservedClusters.map((c) => {
+    const pinnedIds = pinnedByCluster.get(String(c._id)) ?? [];
+    return {
+      id: String(c._id),
+      title: c.title,
+      summary: c.summary,
+      titleLocked: Boolean(c.manualOverrides?.titleLocked),
+      membershipLocked: Boolean(c.manualOverrides?.membershipLocked),
+      memberIds: [...pinnedIds],
+      vector: tokenizeToVector(`${c.title} ${c.summary}`),
+      dirty: true,
+      isNew: false,
+    };
+  });
 
   let clustersCreated = 0;
   let clustersUpdated = 0;
 
-  for (const pp of pending) {
+  for (const pp of autoRecords) {
     const ppVec = tokenizeToVector(
       `${pp.whoHasIt ?? ''} ${pp.painStatement} ${pp.currentWorkaround ?? ''}`,
     );
@@ -63,6 +122,7 @@ export async function processClusterJob(deps: {
     let bestSim = 0;
 
     for (const bucket of clusterBuckets) {
+      if (bucket.membershipLocked) continue;
       const sim = cosineSimilarity(ppVec, bucket.vector);
       if (sim >= similarityThreshold && sim > bestSim) {
         bestSim = sim;
@@ -90,6 +150,7 @@ export async function processClusterJob(deps: {
         title: created.title,
         summary: created.summary,
         titleLocked: false,
+        membershipLocked: false,
         memberIds: [String(pp._id)],
         vector: ppVec,
         dirty: true,
@@ -102,13 +163,23 @@ export async function processClusterJob(deps: {
   for (const bucket of clusterBuckets) {
     if (!bucket.dirty) continue;
 
+    if (bucket.memberIds.length === 0) {
+      await Cluster.deleteOne({ _id: bucket.id });
+      continue;
+    }
+
     const members = await PainRecord.find({
       _id: { $in: bucket.memberIds },
       isLatest: true,
       quoteVerified: true,
       legacy: { $ne: true },
+      promptVersion: 'v2.1',
+      notRelevant: { $ne: true },
     }).lean();
-    if (members.length === 0) continue;
+    if (members.length === 0) {
+      await Cluster.deleteOne({ _id: bucket.id });
+      continue;
+    }
 
     const activeMemberIds = members.map((m) => m._id);
 

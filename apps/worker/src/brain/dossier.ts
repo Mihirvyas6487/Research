@@ -167,6 +167,7 @@ export async function buildClusterDossier(
     isLatest: true,
     quoteVerified: true,
     legacy: { $ne: true },
+    notRelevant: { $ne: true },
   }).lean();
 
   const itemIds = Array.from(new Set(rawRecords.map((r) => String(r.itemId))));

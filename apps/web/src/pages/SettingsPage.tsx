@@ -50,6 +50,7 @@ export function SettingsPage() {
 
   const [signalScoreMin, setSignalScoreMin] = useState(3);
   const [maxItemAgeDays, setMaxItemAgeDays] = useState(30);
+  const [clusterSimilarityMin, setClusterSimilarityMin] = useState(0.78);
   const [dailyUsdCap, setDailyUsdCap] = useState(2);
   const [maxInputChars, setMaxInputChars] = useState(12000);
   const [maxOutputTokens, setMaxOutputTokens] = useState(1200);
@@ -157,6 +158,7 @@ export function SettingsPage() {
     if (!s) return;
     setSignalScoreMin(s.thresholds.signalScoreMin);
     setMaxItemAgeDays(s.thresholds.maxItemAgeDays);
+    setClusterSimilarityMin(s.thresholds.clusterSimilarityMin ?? 0.78);
     setDailyUsdCap(s.budgetCaps.dailyUsdCap);
     setMaxInputChars(s.budgetCaps.maxInputChars);
     setMaxOutputTokens(s.budgetCaps.maxOutputTokens);
@@ -189,7 +191,7 @@ export function SettingsPage() {
       return apiFetch('/settings', {
         method: 'PATCH',
         body: JSON.stringify({
-          thresholds: { signalScoreMin, maxItemAgeDays },
+          thresholds: { signalScoreMin, maxItemAgeDays, clusterSimilarityMin },
           budgetCaps: { dailyUsdCap, maxInputChars, maxOutputTokens },
           llmTier,
           llmModels: {
@@ -295,6 +297,20 @@ export function SettingsPage() {
               max={365}
               value={maxItemAgeDays}
               onChange={(e) => setMaxItemAgeDays(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Cluster Similarity Threshold (0.05 - 1.00)
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min={0.05}
+              max={1}
+              value={clusterSimilarityMin}
+              onChange={(e) => setClusterSimilarityMin(Number(e.target.value))}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
           </div>

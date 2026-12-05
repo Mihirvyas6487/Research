@@ -16,6 +16,8 @@ export {
 } from './llm/gateway.js';
 export { processExtractJob } from './jobs/extractJob.js';
 export { processBrainJob } from './jobs/brainJob.js';
+export { processClusterJob } from './jobs/clusterJob.js';
+export { simulateClustering } from './clustering/similarity.js';
 export { runFilterAudit } from './jobs/filterAuditJob.js';
 export { buildClusterDossier } from './brain/dossier.js';
 export {

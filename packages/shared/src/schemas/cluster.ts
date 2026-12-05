@@ -83,6 +83,34 @@ export const SplitClusterSchema = z.object({
   newTitle: z.string().trim().min(2).max(200).optional(),
 });
 
+export const CreateClusterSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  recordIds: z.array(z.string().min(1)).min(1),
+});
+
+export const MoveRecordSchema = z.object({
+  recordId: z.string().min(1),
+  targetClusterId: z.string().min(1),
+});
+
+export const MarkRecordNotRelevantSchema = z.object({
+  notRelevant: z.boolean(),
+});
+
+export interface ClusterPreviewItemDto {
+  size: number;
+  title: string;
+  memberTitles: string[];
+}
+
+export interface ClusterPreviewDto {
+  threshold: number;
+  totalRecords: number;
+  clusterCount: number;
+  sizeDistribution: Record<string, number>;
+  largestClusters: ClusterPreviewItemDto[];
+}
+
 export interface ClusterDto {
   id: string;
   title: string;
@@ -95,5 +123,5 @@ export interface ClusterDto {
   scoreBreakdown: ClusterScoreBreakdown;
   firstSeen: string;
   lastSeen: string;
-  manualOverrides?: { titleLocked?: boolean };
+  manualOverrides?: { titleLocked?: boolean; membershipLocked?: boolean };
 }

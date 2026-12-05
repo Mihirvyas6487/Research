@@ -16,7 +16,7 @@ export const UpdateSettingsSchema = z.object({
     .object({
       signalScoreMin: z.coerce.number().min(0).max(50).optional(),
       maxItemAgeDays: z.coerce.number().int().min(1).max(365).optional(),
-      clusterSimilarityMin: z.coerce.number().min(0.1).max(1).optional(),
+      clusterSimilarityMin: z.coerce.number().min(0.05).max(1).optional(),
       test4MinRecall: z.coerce.number().min(0).max(1).optional(),
       test4MinPrecision: z.coerce.number().min(0).max(1).optional(),
     })

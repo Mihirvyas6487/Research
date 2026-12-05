@@ -15,6 +15,7 @@ export interface ICluster {
   embedding?: number[];
   manualOverrides?: {
     titleLocked?: boolean;
+    membershipLocked?: boolean;
   };
   dossierHash?: string | null;
   eligibility?: 'eligible' | 'insufficient_evidence' | null;
@@ -45,6 +46,7 @@ const ClusterSchema = new Schema<ICluster>(
     embedding: { type: [Number], required: false },
     manualOverrides: {
       titleLocked: { type: Boolean, default: false },
+      membershipLocked: { type: Boolean, default: false },
     },
     dossierHash: { type: String, default: null },
     eligibility: {

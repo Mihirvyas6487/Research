@@ -39,6 +39,8 @@ export interface IPainRecord {
   isLatest: boolean;
   legacy: boolean;
   mergedFrom: mongoose.Types.ObjectId[];
+  notRelevant: boolean;
+  manualClusterId?: mongoose.Types.ObjectId | null;
   promptVersion: string;
   model: string;
   createdAt: Date;
@@ -97,6 +99,8 @@ const PainRecordSchema = new Schema<IPainRecord>(
     isLatest: { type: Boolean, required: true, default: true, index: true },
     legacy: { type: Boolean, required: true, default: false, index: true },
     mergedFrom: { type: [Schema.Types.ObjectId], default: [] },
+    notRelevant: { type: Boolean, required: true, default: false, index: true },
+    manualClusterId: { type: Schema.Types.ObjectId, ref: 'Cluster', default: null },
     promptVersion: { type: String, required: true },
     model: { type: String, required: true },
   },
