@@ -82,16 +82,41 @@ export function trimDossierRecordsToTokenCap(
       return { records: kept, trimmedRecordsDropped: dropped, estimatedTokens: est };
     }
 
-    // Drop lowest painIntensity first (tie-break by oldest createdAt)
-    let dropIdx = 0;
-    for (let i = 1; i < kept.length; i++) {
+    // Prefer dropping lowest painIntensity among authors that still have > 1 record
+    const authorCounts = new Map<string, number>();
+    for (const r of kept) {
+      authorCounts.set(r.authorKey, (authorCounts.get(r.authorKey) ?? 0) + 1);
+    }
+
+    let dropIdx = -1;
+    for (let i = 0; i < kept.length; i++) {
       const curr = kept[i]!;
+      if ((authorCounts.get(curr.authorKey) ?? 0) <= 1) continue;
+      if (dropIdx === -1) {
+        dropIdx = i;
+        continue;
+      }
       const best = kept[dropIdx]!;
       if (
         curr.painIntensity < best.painIntensity ||
         (curr.painIntensity === best.painIntensity && curr.createdAt < best.createdAt)
       ) {
         dropIdx = i;
+      }
+    }
+
+    // Fallback: if every remaining author has only 1 record, drop lowest intensity overall
+    if (dropIdx === -1) {
+      dropIdx = 0;
+      for (let i = 1; i < kept.length; i++) {
+        const curr = kept[i]!;
+        const best = kept[dropIdx]!;
+        if (
+          curr.painIntensity < best.painIntensity ||
+          (curr.painIntensity === best.painIntensity && curr.createdAt < best.createdAt)
+        ) {
+          dropIdx = i;
+        }
       }
     }
     kept.splice(dropIdx, 1);

@@ -5,8 +5,9 @@ import {
   KillLog,
   OpportunityBrief,
   PainRecord,
+  Settings,
 } from '@painradar/db';
-import { buildClusterDossier } from '@painradar/worker';
+import { buildClusterDossier, loadPrompt } from '@painradar/worker';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
 import mongoose from 'mongoose';
@@ -18,6 +19,76 @@ import { AppError } from '../utils/errors.js';
 export const brainRouter: ExpressRouter = Router();
 brainRouter.use(requireAuth);
 
+brainRouter.get('/eligibility', async (_req, res, next) => {
+  try {
+    const clusterIdsWithV21 = await PainRecord.distinct('clusterId', {
+      promptVersion: 'v2.1',
+      isLatest: true,
+      quoteVerified: true,
+      legacy: { $ne: true },
+      clusterId: { $ne: null },
+    });
+
+    const clusters = await Cluster.find({ _id: { $in: clusterIdsWithV21 } })
+      .sort({ score: -1 })
+      .lean();
+
+    const rows = [];
+    let eligibleCount = 0;
+
+    for (const c of clusters) {
+      const built = await buildClusterDossier(String(c._id), { skipClusterUpdate: true });
+      if (built.eligible) eligibleCount += 1;
+      rows.push({
+        clusterId: String(c._id),
+        clusterTitle: c.title,
+        clusterScore: c.score,
+        recordCount: built.dossier.recordCount,
+        distinctNonBuilderAuthors: built.dossier.distinctNonBuilderAuthors,
+        distinctItems: built.dossier.distinctItems,
+        eligibility: built.eligible ? 'eligible' : 'insufficient_evidence',
+        eligibilityReason: built.eligibilityReason,
+      });
+    }
+
+    res.json({
+      summary: {
+        eligibleCount,
+        totalCount: rows.length,
+      },
+      clusters: rows,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+brainRouter.get('/clusters/:clusterId/dossier', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.clusterId)) {
+      throw new AppError(400, 'INVALID_ID', 'Invalid cluster ID');
+    }
+    const settings = await Settings.findOne({ singletonKey: 'global' }).lean();
+    const promptVersion = settings?.promptVersions?.analysis?.trim() || 'v2';
+    const prompt = loadPrompt('analysis', promptVersion);
+    const built = await buildClusterDossier(req.params.clusterId, { skipClusterUpdate: true });
+    const dossierJson = JSON.stringify(built.dossier, null, 2);
+    const clipboardText = `SYSTEM PROMPT (analysis.${prompt.version}.md):\n${prompt.content}\n\nCLUSTER DOSSIER:\n${dossierJson}`;
+
+    res.json({
+      dossier: built.dossier,
+      dossierHash: built.dossierHash,
+      eligible: built.eligible,
+      eligibilityReason: built.eligibilityReason,
+      promptVersion: prompt.version,
+      analysisPrompt: prompt.content,
+      clipboardText,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 brainRouter.post('/run', async (req, res, next) => {
   try {
     const env = getEnv();
@@ -26,6 +97,7 @@ brainRouter.post('/run', async (req, res, next) => {
 
     const clusterId = typeof req.body?.clusterId === 'string' ? req.body.clusterId : undefined;
     const force = Boolean(req.body?.force);
+    const dryRun = Boolean(req.body?.dryRun);
 
     if (clusterId) {
       if (!mongoose.isValidObjectId(clusterId)) {
@@ -34,11 +106,11 @@ brainRouter.post('/run', async (req, res, next) => {
       }
       const job = await brainQueue.add(
         'analyze-cluster',
-        { clusterId, force },
-        { jobId: `brain-${clusterId}-${Date.now()}` },
+        { clusterId, force, dryRun },
+        { jobId: `brain-${dryRun ? 'dry-' : ''}${clusterId}-${Date.now()}` },
       );
       await brainQueue.close();
-      res.status(202).json({ queued: 1, jobIds: [job.id] });
+      res.status(202).json({ queued: 1, dryRun, jobIds: [job.id] });
       return;
     }
 
@@ -70,6 +142,11 @@ brainRouter.post('/run', async (req, res, next) => {
 brainRouter.get('/briefs', async (req, res, next) => {
   try {
     const filter: Record<string, unknown> = {};
+    if (req.query.dryRun === 'true') {
+      filter.isDryRun = true;
+    } else if (req.query.dryRun === 'false') {
+      filter.isDryRun = { $ne: true };
+    }
     if (typeof req.query.verdict === 'string' && req.query.verdict) {
       filter.verdict = req.query.verdict;
     }
@@ -97,6 +174,8 @@ brainRouter.get('/briefs', async (req, res, next) => {
           verdict: b.verdict,
           verdictReason: b.verdictReason,
           downgradedFromProceed: Boolean(b.downgradedFromProceed),
+          isDryRun: Boolean(b.isDryRun),
+          ineligibilityReason: b.ineligibilityReason ?? null,
           status: b.status,
           errorCode: b.errorCode ?? null,
           errorMessage: b.errorMessage ?? null,
@@ -153,6 +232,8 @@ brainRouter.get('/briefs/:id', async (req, res, next) => {
         verdict: brief.verdict,
         verdictReason: brief.verdictReason,
         downgradedFromProceed: Boolean(brief.downgradedFromProceed),
+        isDryRun: Boolean(brief.isDryRun),
+        ineligibilityReason: brief.ineligibilityReason ?? null,
         status: brief.status,
         errorCode: brief.errorCode ?? null,
         errorMessage: brief.errorMessage ?? null,

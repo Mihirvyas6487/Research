@@ -8,6 +8,8 @@ export interface IOpportunityBrief {
   verdict: BrainVerdict | null;
   verdictReason: string | null;
   downgradedFromProceed: boolean;
+  isDryRun: boolean;
+  ineligibilityReason: string | null;
   status: BriefStatus;
   errorCode: string | null;
   errorMessage: string | null;
@@ -33,7 +35,6 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
       type: Schema.Types.ObjectId,
       ref: 'Cluster',
       required: true,
-      unique: true,
       index: true,
     },
     dossierHash: { type: String, required: true, index: true },
@@ -41,12 +42,15 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
     verdict: { type: String, enum: ['proceed', 'hold', 'drop', null], default: null, index: true },
     verdictReason: { type: String, default: null },
     downgradedFromProceed: { type: Boolean, default: false },
+    isDryRun: { type: Boolean, default: false, index: true },
+    ineligibilityReason: { type: String, default: null },
     status: {
       type: String,
       enum: [
         'awaiting_concepts',
         'hold',
         'dropped',
+        'dry_run',
         'failed_retryable',
         'failed_permanent',
         'new',
@@ -78,6 +82,8 @@ const OpportunityBriefSchema = new Schema<IOpportunityBrief>(
     timestamps: true,
   },
 );
+
+OpportunityBriefSchema.index({ clusterId: 1, isDryRun: 1 }, { unique: true });
 
 export const OpportunityBrief = mongoose.model<IOpportunityBrief>(
   'OpportunityBrief',

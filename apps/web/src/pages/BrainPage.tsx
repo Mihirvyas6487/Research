@@ -1,23 +1,49 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { OpportunityBriefDto } from '@painradar/shared';
-import { Play } from 'lucide-react';
+import { Copy, FlaskConical, Play } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 
+interface EligibilityClusterRow {
+  clusterId: string;
+  clusterTitle: string;
+  clusterScore: number;
+  recordCount: number;
+  distinctNonBuilderAuthors: number;
+  distinctItems: number;
+  eligibility: 'eligible' | 'insufficient_evidence';
+  eligibilityReason: string;
+}
+
+interface EligibilityResponse {
+  summary: {
+    eligibleCount: number;
+    totalCount: number;
+  };
+  clusters: EligibilityClusterRow[];
+}
+
 export function BrainPage() {
   const queryClient = useQueryClient();
+  const [tab, setTab] = useState<'briefs' | 'dry_runs'>('briefs');
   const [verdictFilter, setVerdictFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const eligibilityQuery = useQuery({
+    queryKey: ['brain-eligibility'],
+    queryFn: () => apiFetch<EligibilityResponse>('/brain/eligibility'),
+  });
 
   const briefsQuery = useQuery({
-    queryKey: ['brain-briefs', verdictFilter, statusFilter],
+    queryKey: ['brain-briefs', tab, verdictFilter, statusFilter],
     queryFn: () => {
       const params = new URLSearchParams();
+      params.set('dryRun', tab === 'dry_runs' ? 'true' : 'false');
       if (verdictFilter) params.set('verdict', verdictFilter);
-      if (statusFilter) params.set('status', statusFilter);
-      const qs = params.toString();
-      return apiFetch<{ briefs: OpportunityBriefDto[] }>(`/brain/briefs${qs ? `?${qs}` : ''}`);
+      if (statusFilter && tab === 'briefs') params.set('status', statusFilter);
+      return apiFetch<{ briefs: OpportunityBriefDto[] }>(`/brain/briefs?${params.toString()}`);
     },
   });
 
@@ -29,13 +55,36 @@ export function BrainPage() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['brain-briefs'] });
+      void queryClient.invalidateQueries({ queryKey: ['brain-eligibility'] });
     },
   });
 
+  const dryRunMutation = useMutation({
+    mutationFn: (clusterId: string) =>
+      apiFetch<{ queued: number; dryRun: boolean }>('/brain/run', {
+        method: 'POST',
+        body: JSON.stringify({ clusterId, dryRun: true, force: true }),
+      }),
+    onSuccess: () => {
+      setTab('dry_runs');
+      void queryClient.invalidateQueries({ queryKey: ['brain-briefs'] });
+    },
+  });
+
+  const handleExportDossier = async (clusterId: string) => {
+    const data = await apiFetch<{ clipboardText: string }>(
+      `/brain/clusters/${clusterId}/dossier`,
+    );
+    await navigator.clipboard.writeText(data.clipboardText);
+    setCopiedId(clusterId);
+    setTimeout(() => setCopiedId((prev) => (prev === clusterId ? null : prev)), 2500);
+  };
+
+  const eligibility = eligibilityQuery.data;
   const briefs = briefsQuery.data?.briefs ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
@@ -63,29 +112,157 @@ export function BrainPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <select
-          value={verdictFilter}
-          onChange={(e) => setVerdictFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-        >
-          <option value="">All verdicts</option>
-          <option value="proceed">proceed</option>
-          <option value="hold">hold</option>
-          <option value="drop">drop</option>
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-        >
-          <option value="">All statuses</option>
-          <option value="awaiting_concepts">awaiting_concepts</option>
-          <option value="hold">hold</option>
-          <option value="dropped">dropped</option>
-          <option value="failed_retryable">failed_retryable</option>
-          <option value="failed_permanent">failed_permanent</option>
-        </select>
+      {dryRunMutation.data && (
+        <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-200">
+          Dry-run analysis queued! Refresh the Dry runs tab in a few seconds.
+        </div>
+      )}
+
+      {/* Cluster Eligibility Explainer Table */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            Cluster Eligibility (v2.1 verified records)
+          </h2>
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+            {eligibility
+              ? `${eligibility.summary.eligibleCount} of ${eligibility.summary.totalCount} clusters eligible`
+              : 'Loading...'}
+          </span>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-2.5">Cluster</th>
+                <th className="px-3 py-2.5">Records</th>
+                <th className="px-3 py-2.5">Non-Builder Authors</th>
+                <th className="px-3 py-2.5">Items</th>
+                <th className="px-3 py-2.5">Eligibility</th>
+                <th className="px-3 py-2.5">Reason</th>
+                <th className="px-4 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {!eligibility || eligibility.clusters.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-500">
+                    {eligibilityQuery.isLoading
+                      ? 'Checking cluster eligibility...'
+                      : 'No clusters with verified v2.1 records yet. Run clustering first.'}
+                  </td>
+                </tr>
+              ) : (
+                eligibility.clusters.map((c) => (
+                  <tr key={c.clusterId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-2.5 font-medium max-w-xs truncate">
+                      <Link
+                        to={`/clusters?clusterId=${c.clusterId}`}
+                        className="text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        {c.clusterTitle}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono text-xs">{c.recordCount}</td>
+                    <td className="px-3 py-2.5 font-mono text-xs">
+                      {c.distinctNonBuilderAuthors}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono text-xs">{c.distinctItems}</td>
+                    <td className="px-3 py-2.5 text-xs">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          c.eligibility === 'eligible'
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {c.eligibility}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-xs text-slate-500 max-w-xs truncate">
+                      {c.eligibilityReason}
+                    </td>
+                    <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => dryRunMutation.mutate(c.clusterId)}
+                        disabled={dryRunMutation.isPending}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <FlaskConical className="w-3 h-3" />
+                        Dry-run analysis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleExportDossier(c.clusterId)}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <Copy className="w-3 h-3" />
+                        {copiedId === c.clusterId ? 'Copied!' : 'Export dossier JSON'}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Briefs vs Dry Runs Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-2">
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('briefs')}
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+              tab === 'briefs'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            Briefs
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('dry_runs')}
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+              tab === 'dry_runs'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            Dry runs
+          </button>
+        </div>
+
+        <div className="flex gap-2">
+          <select
+            value={verdictFilter}
+            onChange={(e) => setVerdictFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+          >
+            <option value="">All verdicts</option>
+            <option value="proceed">proceed</option>
+            <option value="hold">hold</option>
+            <option value="drop">drop</option>
+          </select>
+          {tab === 'briefs' && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+            >
+              <option value="">All statuses</option>
+              <option value="awaiting_concepts">awaiting_concepts</option>
+              <option value="hold">hold</option>
+              <option value="dropped">dropped</option>
+              <option value="failed_retryable">failed_retryable</option>
+              <option value="failed_permanent">failed_permanent</option>
+            </select>
+          )}
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -104,8 +281,10 @@ export function BrainPage() {
               <tr>
                 <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                   {briefsQuery.isLoading
-                    ? 'Loading briefs...'
-                    : 'No opportunity briefs yet. Run Brain on eligible clusters.'}
+                    ? 'Loading...'
+                    : tab === 'dry_runs'
+                      ? 'No dry runs yet. Click "Dry-run analysis" on any cluster above.'
+                      : 'No opportunity briefs yet. Run Brain on eligible clusters.'}
                 </td>
               </tr>
             ) : (
@@ -118,6 +297,11 @@ export function BrainPage() {
                     >
                       {b.clusterTitle}
                     </Link>
+                    {b.isDryRun && b.ineligibilityReason && (
+                      <div className="mt-1 rounded bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                        Ineligible reason: {b.ineligibilityReason}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs font-semibold uppercase">
                     {b.verdict ?? '—'}

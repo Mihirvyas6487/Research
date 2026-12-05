@@ -72,6 +72,14 @@ export function BriefDetailPage() {
       </div>
 
       <header className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
+        {brief.isDryRun && (
+          <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <strong>Dry Run</strong>
+            {brief.ineligibilityReason
+              ? ` — Cluster was ineligible: ${brief.ineligibilityReason}`
+              : ' — Gate, kill log, and lastBrainRunAt were not modified.'}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
             {brief.clusterTitle}

@@ -12,6 +12,7 @@ export const BriefStatusSchema = z.enum([
   'awaiting_concepts',
   'hold',
   'dropped',
+  'dry_run',
   'failed_retryable',
   'failed_permanent',
   'new',
@@ -80,6 +81,8 @@ export interface OpportunityBriefDto {
   verdict: BrainVerdict | null;
   verdictReason: string | null;
   downgradedFromProceed: boolean;
+  isDryRun?: boolean;
+  ineligibilityReason?: string | null;
   status: BriefStatus;
   errorCode: string | null;
   errorMessage: string | null;

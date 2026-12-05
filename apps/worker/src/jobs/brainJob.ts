@@ -21,6 +21,7 @@ import { loadPrompt } from '../llm/promptRegistry.js';
 export interface BrainJobPayload {
   clusterId: string;
   force?: boolean;
+  dryRun?: boolean;
 }
 
 export const ANALYSIS_V2_RESPONSE_SCHEMA: Record<string, unknown> = {
@@ -284,11 +285,21 @@ export async function processBrainJob(
     }
   }
 
-  const built = await buildClusterDossier(payload.clusterId);
-  if (!built.eligible) {
+  const isDryRun = Boolean(payload.dryRun);
+  const built = await buildClusterDossier(payload.clusterId, {
+    skipClusterUpdate: isDryRun,
+  });
+  if (!isDryRun && !built.eligible) {
     deps.logger.info(
       { clusterId: payload.clusterId, reason: built.eligibilityReason },
       'Cluster ineligible for brain analysis',
+    );
+    return { status: 'insufficient_evidence' };
+  }
+  if (isDryRun && built.dossier.recordCount === 0) {
+    deps.logger.info(
+      { clusterId: payload.clusterId },
+      'Cluster has 0 eligible records for dry run',
     );
     return { status: 'insufficient_evidence' };
   }
@@ -296,8 +307,12 @@ export async function processBrainJob(
   const promptVersion = settings?.promptVersions?.analysis?.trim() || 'v2';
   const prompt = loadPrompt('analysis', promptVersion);
 
-  const existingBrief = await OpportunityBrief.findOne({ clusterId: payload.clusterId }).lean();
+  const existingBrief = await OpportunityBrief.findOne({
+    clusterId: payload.clusterId,
+    isDryRun,
+  }).lean();
   if (
+    !isDryRun &&
     !payload.force &&
     existingBrief &&
     existingBrief.dossierHash === built.dossierHash &&
@@ -389,10 +404,12 @@ export async function processBrainJob(
       });
 
       const brief = await OpportunityBrief.findOneAndUpdate(
-        { clusterId: payload.clusterId },
+        { clusterId: payload.clusterId, isDryRun },
         {
           $set: {
             dossierHash: built.dossierHash,
+            isDryRun,
+            ineligibilityReason: built.eligible ? null : built.eligibilityReason,
             status: 'failed_retryable',
             errorCode: 'VALIDATION_FAILED',
             errorMessage: validation.errorSummary.slice(0, 500),
@@ -426,8 +443,13 @@ export async function processBrainJob(
       verdict_reason: verdictReason,
     };
 
-    const briefStatus: BriefStatus =
-      verdict === 'proceed' ? 'awaiting_concepts' : verdict === 'hold' ? 'hold' : 'dropped';
+    const briefStatus: BriefStatus = isDryRun
+      ? 'dry_run'
+      : verdict === 'proceed'
+        ? 'awaiting_concepts'
+        : verdict === 'hold'
+          ? 'hold'
+          : 'dropped';
 
     await BrainRun.create({
       type: 'analysis',
@@ -448,10 +470,12 @@ export async function processBrainJob(
     });
 
     const brief = await OpportunityBrief.findOneAndUpdate(
-      { clusterId: payload.clusterId },
+      { clusterId: payload.clusterId, isDryRun },
       {
         $set: {
           dossierHash: built.dossierHash,
+          isDryRun,
+          ineligibilityReason: built.eligible ? null : built.eligibilityReason,
           analysis: finalAnalysis,
           verdict,
           verdictReason,
@@ -466,14 +490,14 @@ export async function processBrainJob(
           rawInput: built.dossier.hasPrivateSource ? null : userPrompt,
           rawOutput: built.dossier.hasPrivateSource ? null : result.text,
           traceExpiresAt,
-          ...(verdict === 'drop' ? { killReason: verdictReason } : {}),
+          ...(!isDryRun && verdict === 'drop' ? { killReason: verdictReason } : {}),
         },
         $inc: { attempts: attemptsMade },
       },
       { upsert: true, new: true },
     );
 
-    if (verdict === 'drop') {
+    if (!isDryRun && verdict === 'drop') {
       await KillLog.create({
         briefId: brief._id,
         clusterId: payload.clusterId,
@@ -483,10 +507,12 @@ export async function processBrainJob(
       });
     }
 
-    await Cluster.updateOne(
-      { _id: payload.clusterId },
-      { $set: { lastBrainRunAt: now } },
-    );
+    if (!isDryRun) {
+      await Cluster.updateOne(
+        { _id: payload.clusterId },
+        { $set: { lastBrainRunAt: now } },
+      );
+    }
 
     return {
       status: 'completed',
@@ -529,10 +555,12 @@ export async function processBrainJob(
     });
 
     const brief = await OpportunityBrief.findOneAndUpdate(
-      { clusterId: payload.clusterId },
+      { clusterId: payload.clusterId, isDryRun },
       {
         $set: {
           dossierHash: built.dossierHash,
+          isDryRun,
+          ineligibilityReason: built.eligible ? null : built.eligibilityReason,
           status: failStatus,
           errorCode,
           errorMessage,

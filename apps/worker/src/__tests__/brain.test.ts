@@ -420,4 +420,156 @@ describe('Phase 2 Brain: Dossier, Eligibility, Analysis, Validation & Gate', () 
     expect(savedBriefs[0]?.status).toBe('failed_retryable');
     expect(createdKillLogs).toHaveLength(0);
   });
+
+  it('computes distinct-author, distinct-item and record counts BEFORE trimming, and preserves at least 1 record per author unless unavoidable', async () => {
+    // 5 authors: author-A has 3 records (intensity 1, 2, 5); authors B, C, D have 1 record each (intensity 2)
+    const longText = 'X'.repeat(400);
+    mockPainRecords = [
+      {
+        _id: 'rec-a1',
+        itemId: 'item-1',
+        authorKey: 'hn:authorA',
+        painStatement: longText,
+        verbatimQuote: longText,
+        evidenceVoice: 'first_hand_experience',
+        postType: 'question',
+        solutionStatus: 'unsolved',
+        solvedBy: null,
+        solvedByIsAnnouncedProduct: false,
+        paySignal: 'none',
+        painIntensity: 1,
+        currentWorkaround: null,
+        tools: [],
+        createdAt: new Date('2026-12-01T00:00:00Z'),
+      },
+      {
+        _id: 'rec-a2',
+        itemId: 'item-1',
+        authorKey: 'hn:authorA',
+        painStatement: longText,
+        verbatimQuote: longText,
+        evidenceVoice: 'first_hand_experience',
+        postType: 'question',
+        solutionStatus: 'unsolved',
+        solvedBy: null,
+        solvedByIsAnnouncedProduct: false,
+        paySignal: 'none',
+        painIntensity: 2,
+        currentWorkaround: null,
+        tools: [],
+        createdAt: new Date('2026-12-01T01:00:00Z'),
+      },
+      {
+        _id: 'rec-a3',
+        itemId: 'item-2',
+        authorKey: 'hn:authorA',
+        painStatement: longText,
+        verbatimQuote: longText,
+        evidenceVoice: 'first_hand_experience',
+        postType: 'question',
+        solutionStatus: 'unsolved',
+        solvedBy: null,
+        solvedByIsAnnouncedProduct: false,
+        paySignal: 'none',
+        painIntensity: 5,
+        currentWorkaround: null,
+        tools: [],
+        createdAt: new Date('2026-12-01T02:00:00Z'),
+      },
+      {
+        _id: 'rec-b1',
+        itemId: 'item-2',
+        authorKey: 'hn:authorB',
+        painStatement: longText,
+        verbatimQuote: longText,
+        evidenceVoice: 'commenter_experience',
+        postType: 'question',
+        solutionStatus: 'unsolved',
+        solvedBy: null,
+        solvedByIsAnnouncedProduct: false,
+        paySignal: 'none',
+        painIntensity: 2,
+        currentWorkaround: null,
+        tools: [],
+        createdAt: new Date('2026-12-01T03:00:00Z'),
+      },
+      {
+        _id: 'rec-c1',
+        itemId: 'item-2',
+        authorKey: 'hn:authorC',
+        painStatement: longText,
+        verbatimQuote: longText,
+        evidenceVoice: 'commenter_experience',
+        postType: 'question',
+        solutionStatus: 'unsolved',
+        solvedBy: null,
+        solvedByIsAnnouncedProduct: false,
+        paySignal: 'none',
+        painIntensity: 2,
+        currentWorkaround: null,
+        tools: [],
+        createdAt: new Date('2026-12-01T04:00:00Z'),
+      },
+    ];
+
+    // Token cap tight enough to force dropping 2 records, leaving 3 (1 per author)
+    const built = await buildClusterDossier('cluster-1', {
+      maxTokens: 1100,
+      skipClusterUpdate: true,
+    });
+
+    // Counts MUST reflect all 5 pre-trimmed records
+    expect(built.dossier.recordCount).toBe(5);
+    expect(built.dossier.distinctAuthors).toBe(3);
+    expect(built.dossier.distinctNonBuilderAuthors).toBe(3);
+    expect(built.dossier.distinctItems).toBe(2);
+    expect(built.dossier.trimmedRecordsDropped).toBe(2);
+
+    // Must drop authorA's lowest-intensity duplicates (rec-a1, rec-a2) while preserving authorB and authorC
+    const keptAuthors = new Set(built.dossier.records.map((r) => r.authorKey));
+    expect(keptAuthors.has('hn:authorA')).toBe(true);
+    expect(keptAuthors.has('hn:authorB')).toBe(true);
+    expect(keptAuthors.has('hn:authorC')).toBe(true);
+    expect(built.dossier.records.some((r) => r.id === 'rec-a3')).toBe(true);
+  });
+
+  it('runs dryRun on an ineligible cluster without touching gate, kill_log, or lastBrainRunAt', async () => {
+    mockPainRecords = mockPainRecords.slice(0, 2); // ineligible (< 5 records)
+    const dropJson = JSON.stringify({
+      problem_as_job_to_be_done: 'When reconciling, I want auto-match.',
+      segment: 'Founders',
+      frequency_and_severity: 'Weekly (rec-1)',
+      alternatives_in_evidence: [],
+      disconfirming_evidence: [],
+      product_feedback: [],
+      gap_hypothesis: 'Hypothesis',
+      evidence_strength: 'weak',
+      claims: [{ claim: 'Claim', record_ids: ['rec-1'] }],
+      missing_evidence: [],
+      verdict: 'drop',
+      verdict_reason: 'Too few records.',
+    });
+
+    const generateJson = vi.fn().mockResolvedValueOnce({
+      text: dropJson,
+      inputTokens: 100,
+      outputTokens: 80,
+      estimatedCost: 0,
+      cached: false,
+      model: 'gemini-3.5-flash-lite',
+      promptVersion: 'v2',
+    });
+
+    const res = await processBrainJob(
+      { clusterId: 'cluster-1', dryRun: true },
+      { gateway: { generateJson, getDailyUsage: vi.fn(async () => ({ requests: 0 })) } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.status).toBe('completed');
+    expect(savedBriefs[0]?.status).toBe('dry_run');
+    expect(savedBriefs[0]?.isDryRun).toBe(true);
+    expect(savedBriefs[0]?.ineligibilityReason).toContain('recordCount 2 < 5');
+    expect(createdKillLogs).toHaveLength(0);
+    expect(updatedClusters).toHaveLength(0);
+  });
 });
