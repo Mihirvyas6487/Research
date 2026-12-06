@@ -37,6 +37,7 @@ import {
   type GeminiGateway,
 } from '../llm/gateway.js';
 import { loadPrompt } from '../llm/promptRegistry.js';
+import { defaultEmailCoordinator } from '../notify/emailService.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -900,6 +901,22 @@ export async function runPhase3ForBrief(
       // Keep brief.status ('hold') and brief.verdict ('hold') unchanged
     }
     await brief.save();
+
+    if (res.ok && res.value && !brief.isDryRun) {
+      await defaultEmailCoordinator
+        .enqueueEvent({
+          eventKey: `brief-ready:evidence-plan:${String(brief._id)}:${brief.dossierHash || ''}`,
+          eventType: 'briefReady',
+          title: `Evidence plan ready: ${built.dossier.clusterTitle}`,
+          summaryLines: [
+            `Verdict: ${brief.verdict ?? 'hold'}${brief.holdType ? ` (${brief.holdType})` : ''}`,
+            'Evidence plan: done',
+          ],
+          linkPath: `/brain/${String(brief._id)}`,
+        })
+        .catch(() => undefined);
+    }
+
     return {
       status: res.ok ? 'completed' : 'failed_retryable',
       phase3CallCount: brief.phase3CallCount,
@@ -1201,6 +1218,21 @@ export async function runPhase3ForBrief(
     brief.status = 'new';
   }
   await brief.save();
+
+  if (!anyStageFailed && !brief.isDryRun) {
+    await defaultEmailCoordinator
+      .enqueueEvent({
+        eventKey: `brief-ready:concepts:${String(brief._id)}:${brief.dossierHash || ''}`,
+        eventType: 'briefReady',
+        title: `Concepts ready: ${built.dossier.clusterTitle}`,
+        summaryLines: [
+          `Verdict: ${brief.verdict ?? 'proceed'}`,
+          `Concepts generated: ${brief.concepts.length}`,
+        ],
+        linkPath: `/brain/${String(brief._id)}`,
+      })
+      .catch(() => undefined);
+  }
 
   return {
     status: anyStageFailed ? 'partial_failed_retryable' : 'completed',

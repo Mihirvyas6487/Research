@@ -3,6 +3,8 @@ import { SourceNameSchema, UpdateSourceSchema } from '@painradar/shared';
 import {
   StackExchangeConnector,
   ensureDefaultStackExchangeTargets,
+  finishPipelineRun,
+  startPipelineRun,
 } from '@painradar/worker';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
@@ -132,29 +134,46 @@ sourcesRouter.post('/stackexchange/backfill', async (req: AuthenticatedRequest, 
       throw new AppError(400, 'NO_ENABLED_TARGETS', 'No enabled Stack Exchange sites');
     }
 
-    const connector = new StackExchangeConnector();
-    const items = await connector.fetchBackfill(sites, { days: 30, maxItems: 300 });
-
-    const connection = getRedis(getEnv().REDIS_URL);
-    const filterQueue = new Queue('filter', { connection });
+    const pipelineRun = await startPipelineRun('manual', 'backfill');
+    let items: Awaited<ReturnType<StackExchangeConnector['fetchBackfill']>> = [];
     let newCount = 0;
 
-    for (const item of items) {
-      const existing = await Item.findOne({
-        source: item.source,
-        externalId: item.externalId,
-      }).lean();
-      if (!existing) {
-        const created = await Item.create({ ...item, status: 'new' });
-        newCount += 1;
-        await filterQueue.add(
-          'filter-item',
-          { itemId: String(created._id) },
-          { jobId: `filter-${String(created._id)}` },
-        );
+    try {
+      const connector = new StackExchangeConnector();
+      items = await connector.fetchBackfill(sites, { days: 30, maxItems: 300 });
+
+      const connection = getRedis(getEnv().REDIS_URL);
+      const filterQueue = new Queue('filter', { connection });
+
+      for (const item of items) {
+        const existing = await Item.findOne({
+          source: item.source,
+          externalId: item.externalId,
+        }).lean();
+        if (!existing) {
+          const created = await Item.create({ ...item, status: 'new' });
+          newCount += 1;
+          await filterQueue.add(
+            'filter-item',
+            { itemId: String(created._id) },
+            { jobId: `filter-${String(created._id)}` },
+          );
+        }
       }
+      await filterQueue.close();
+
+      await finishPipelineRun(String(pipelineRun._id), {
+        status: 'completed',
+        counts: { fetchedBySource: { stackexchange: items.length } },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await finishPipelineRun(String(pipelineRun._id), {
+        status: 'failed',
+        errors: [msg],
+      }).catch(() => undefined);
+      throw err;
     }
-    await filterQueue.close();
 
     const now = new Date();
     await Source.updateOne(

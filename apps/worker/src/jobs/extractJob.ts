@@ -33,6 +33,7 @@ export interface ExtractJobPayload {
   force?: boolean;
   modelOverride?: string;
   promptVersionOverride?: string;
+  pipelineRunId?: string;
 }
 
 export const EXTRACTION_V2_RESPONSE_SCHEMA: Record<string, unknown> = {

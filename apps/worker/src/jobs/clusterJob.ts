@@ -1,6 +1,7 @@
 import { Cluster, Item, PainRecord, Settings } from '@painradar/db';
 import { computeClusterScore, truncateAtWordBoundary, type ClusterScoreWeights } from '@painradar/shared';
 import type { Logger } from 'pino';
+import { buildClusterDossier } from '../brain/dossier.js';
 import { cosineSimilarity, tokenizeToVector } from '../clustering/similarity.js';
 
 const DEFAULT_WEIGHTS: ClusterScoreWeights = {
@@ -25,7 +26,7 @@ function generateClusterLabel(problems: string[]): { title: string; summary: str
 
 export async function processClusterJob(deps: {
   logger: Logger;
-}): Promise<{ clustersUpdated: number; clustersCreated: number }> {
+}): Promise<{ clustersUpdated: number; clustersCreated: number; newlyEligibleClusters: number }> {
   const settings = await Settings.findOne({ singletonKey: 'global' }).lean();
   const similarityThreshold = settings?.thresholds?.clusterSimilarityMin ?? 0.45;
   const weights: ClusterScoreWeights = settings?.scoringWeights ?? DEFAULT_WEIGHTS;
@@ -52,7 +53,7 @@ export async function processClusterJob(deps: {
       'manualOverrides.membershipLocked': { $ne: true },
       'manualOverrides.titleLocked': { $ne: true },
     });
-    return { clustersUpdated: 0, clustersCreated: 0 };
+    return { clustersUpdated: 0, clustersCreated: 0, newlyEligibleClusters: 0 };
   }
 
   const existingClusters = await Cluster.find().lean();
@@ -246,6 +247,22 @@ export async function processClusterJob(deps: {
     if (!bucket.isNew) clustersUpdated += 1;
   }
 
-  deps.logger.info({ clustersCreated, clustersUpdated }, 'Clustering job completed');
-  return { clustersUpdated, clustersCreated };
+  let newlyEligibleClusters = 0;
+  for (const bucket of clusterBuckets) {
+    if (!bucket.dirty) continue;
+    try {
+      const built = await buildClusterDossier(String(bucket.id));
+      if (built.becameEligible) {
+        newlyEligibleClusters += 1;
+      }
+    } catch {
+      // Non-fatal: cluster eligibility refresh failed for this bucket
+    }
+  }
+
+  deps.logger.info(
+    { clustersCreated, clustersUpdated, newlyEligibleClusters },
+    'Clustering job completed',
+  );
+  return { clustersUpdated, clustersCreated, newlyEligibleClusters };
 }

@@ -1,5 +1,9 @@
 import { Cluster, Item, LlmUsage, PainRecord, Settings } from '@painradar/db';
-import { finishPipelineRun, startPipelineRun } from './notify/pipelineRuns.js';
+import {
+  finishPipelineRun,
+  recordBatchJobCompletion,
+  startPipelineRun,
+} from './notify/pipelineRuns.js';
 import { Queue, Worker } from 'bullmq';
 import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
@@ -29,7 +33,12 @@ export {
   type EmailEventType,
 } from './notify/emailService.js';
 export { createEmailProvider, getEmailConfigStatus } from './notify/emailProvider.js';
-export { startPipelineRun, finishPipelineRun } from './notify/pipelineRuns.js';
+export {
+  startPipelineRun,
+  finishPipelineRun,
+  initBatchPipelineRun,
+  recordBatchJobCompletion,
+} from './notify/pipelineRuns.js';
 export {
   runPhase3ForBrief,
   runSpeculativeConceptsDryRun,
@@ -140,7 +149,23 @@ export async function startWorker(options?: {
   const extractWorker = new Worker<ExtractJobPayload>(
     'extract',
     async (job) => {
-      await processExtractJob(job.data, { gateway, extractQueue, logger });
+      try {
+        await processExtractJob(job.data, { gateway, extractQueue, logger });
+        if (job.data.pipelineRunId) {
+          await recordBatchJobCompletion(job.data.pipelineRunId, redis, { extracted: 1 });
+        }
+      } catch (err) {
+        if (job.data.pipelineRunId) {
+          const msg = err instanceof Error ? err.message : String(err);
+          await recordBatchJobCompletion(
+            job.data.pipelineRunId,
+            redis,
+            { failedExtractions: 1 },
+            msg,
+          );
+        }
+        throw err;
+      }
     },
     { connection: redis, concurrency: 1 },
   );
@@ -189,6 +214,7 @@ export async function startWorker(options?: {
             painRecords,
             failedExtractions,
             clustersCreatedOrChanged: res.clustersCreated + res.clustersUpdated,
+            newlyEligibleClusters: res.newlyEligibleClusters,
             llmCallsUsed: usageAgg[0]?.totalCalls ?? 0,
           },
         });
@@ -253,7 +279,18 @@ export async function startWorker(options?: {
   const brainWorker = new Worker<BrainJobPayload>(
     'brain',
     async (job) => {
-      await processBrainJob(job.data, { gateway, extractQueue, brainQueue, logger });
+      try {
+        await processBrainJob(job.data, { gateway, extractQueue, brainQueue, logger });
+        if (job.data.pipelineRunId) {
+          await recordBatchJobCompletion(job.data.pipelineRunId, redis, { briefsAnalyzed: 1 });
+        }
+      } catch (err) {
+        if (job.data.pipelineRunId) {
+          const msg = err instanceof Error ? err.message : String(err);
+          await recordBatchJobCompletion(job.data.pipelineRunId, redis, {}, msg);
+        }
+        throw err;
+      }
     },
     { connection: redis, concurrency: 1 },
   );

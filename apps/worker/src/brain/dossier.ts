@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Cluster, Item, PainRecord, Settings } from '@painradar/db';
+import { defaultEmailCoordinator } from '../notify/emailService.js';
 import { DateTime } from 'luxon';
 
 export type ItemKind = 'show_hn' | 'ask_hn' | 'launch_hn' | 'other';
@@ -51,6 +52,7 @@ export interface DossierBuildResult {
   dossierHash: string;
   eligible: boolean;
   eligibilityReason: string;
+  becameEligible?: boolean;
 }
 
 export function deriveItemKind(title: string): ItemKind {
@@ -301,6 +303,9 @@ export async function buildClusterDossier(
   const eligible = reasons.length === 0;
   const eligibilityReason = eligible ? 'eligible' : reasons.join('; ');
 
+  const becameEligible =
+    eligible && (cluster.eligibility !== 'eligible' || cluster.dossierHash !== dossierHash);
+
   if (!options?.skipClusterUpdate) {
     await Cluster.updateOne(
       { _id: cluster._id },
@@ -312,6 +317,21 @@ export async function buildClusterDossier(
         },
       },
     );
+
+    if (becameEligible) {
+      await defaultEmailCoordinator
+        .enqueueEvent({
+          eventKey: `cluster-eligible:${String(cluster._id)}:${dossierHash}`,
+          eventType: 'clusterEligible',
+          title: `Cluster became eligible: ${cluster.title}`,
+          summaryLines: [
+            `Cluster: ${cluster.title}`,
+            `Records: ${entries.length} | Distinct items: ${distinctItemSet.size} | Non-builder authors: ${nonBuilderAuthorSet.size}`,
+          ],
+          linkPath: '/brain',
+        })
+        .catch(() => undefined);
+    }
   }
 
   return {
@@ -319,5 +339,6 @@ export async function buildClusterDossier(
     dossierHash,
     eligible,
     eligibilityReason,
+    becameEligible,
   };
 }

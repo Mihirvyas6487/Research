@@ -19,6 +19,7 @@ import {
   type GeminiGateway,
 } from '../llm/gateway.js';
 import { loadPrompt } from '../llm/promptRegistry.js';
+import { defaultEmailCoordinator } from '../notify/emailService.js';
 
 export interface BrainJobPayload {
   clusterId: string;
@@ -27,6 +28,7 @@ export interface BrainJobPayload {
   stage?: 'all' | 'concepts' | 'evidence_plan';
   force?: boolean;
   dryRun?: boolean;
+  pipelineRunId?: string;
 }
 
 export const ANALYSIS_V2_RESPONSE_SCHEMA: Record<string, unknown> = {
@@ -693,6 +695,19 @@ export async function processBrainJob(
         { _id: payload.clusterId },
         { $set: { lastBrainRunAt: now } },
       );
+
+      await defaultEmailCoordinator
+        .enqueueEvent({
+          eventKey: `brief-ready:analysis:${String(brief._id)}:${built.dossierHash}`,
+          eventType: 'briefReady',
+          title: `Brief analysis ready: ${built.dossier.clusterTitle}`,
+          summaryLines: [
+            `Verdict: ${verdict}${holdType ? ` (${holdType})` : ''}`,
+            `Evidence strength: ${finalAnalysis.evidence_strength}`,
+          ],
+          linkPath: `/brain/${String(brief._id)}`,
+        })
+        .catch(() => undefined);
 
       if (deps.brainQueue && (verdict === 'proceed' || verdict === 'hold')) {
         await deps.brainQueue.add(

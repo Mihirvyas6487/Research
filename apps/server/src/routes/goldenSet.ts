@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { GoldenTestMapping, Item, PainRecord, Settings } from '@painradar/db';
+import { initBatchPipelineRun } from '@painradar/worker';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
 import { getEnv } from '../config/env.js';
@@ -340,7 +341,7 @@ goldenSetRouter.post('/run', async (req, res, next) => {
       .lean();
     const seedMap = new Map(GOLDEN_SET_CASES.map((c) => [c.caseId, c]));
 
-    let queued = 0;
+    const toQueue: Array<{ caseId: string; itemId: string }> = [];
     const unmatched: string[] = [];
 
     for (const m of mappings) {
@@ -356,11 +357,24 @@ goldenSetRouter.post('/run', async (req, res, next) => {
         unmatched.push(m.caseId);
         continue;
       }
+      toQueue.push({ caseId: m.caseId, itemId: String(matchedItem._id) });
+    }
 
+    const pipelineRun =
+      toQueue.length > 0
+        ? await initBatchPipelineRun('golden_set', toQueue.length, redis)
+        : null;
+
+    let queued = 0;
+    for (const entry of toQueue) {
       await extractQueue.add(
         'extract-golden',
-        { itemId: String(matchedItem._id), force: true },
-        { jobId: `golden-${m.caseId}-${Date.now()}` },
+        {
+          itemId: entry.itemId,
+          force: true,
+          ...(pipelineRun ? { pipelineRunId: String(pipelineRun._id) } : {}),
+        },
+        { jobId: `golden-${entry.caseId}-${Date.now()}` },
       );
       queued += 1;
     }

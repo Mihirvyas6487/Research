@@ -5,6 +5,7 @@ import {
   type PipelineRunCounts,
   type PipelineTrigger,
 } from '@painradar/db';
+import type { Redis } from 'ioredis';
 import { defaultEmailCoordinator } from './emailService.js';
 
 export async function startPipelineRun(
@@ -101,4 +102,43 @@ export async function finishPipelineRun(
   }
 
   return existing;
+}
+
+export async function initBatchPipelineRun(
+  jobType: Extract<PipelineJobType, 'brain_run' | 'golden_set'>,
+  totalJobs: number,
+  redis: Redis,
+): Promise<IPipelineRun> {
+  const run = await startPipelineRun('manual', jobType);
+  await redis.set(`pipeline:batch:remaining:${String(run._id)}`, String(totalJobs), 'EX', 86400);
+  return run;
+}
+
+export async function recordBatchJobCompletion(
+  runId: string,
+  redis: Redis,
+  delta: Partial<Omit<PipelineRunCounts, 'fetchedBySource'>>,
+  error?: string,
+): Promise<void> {
+  const incOps: Record<string, number> = {};
+  for (const [k, v] of Object.entries(delta)) {
+    if (typeof v === 'number' && v !== 0) {
+      incOps[`counts.${k}`] = v;
+    }
+  }
+  const update: Record<string, unknown> = {};
+  if (Object.keys(incOps).length > 0) update.$inc = incOps;
+  if (error) update.$push = { errorMessages: error };
+  if (Object.keys(update).length > 0) {
+    await PipelineRun.updateOne({ _id: runId }, update);
+  }
+
+  const remaining = await redis.decr(`pipeline:batch:remaining:${runId}`);
+  if (remaining <= 0) {
+    await redis.del(`pipeline:batch:remaining:${runId}`);
+    const doc = await PipelineRun.findById(runId).lean();
+    await finishPipelineRun(runId, {
+      status: doc && doc.errorMessages?.length > 0 ? 'failed' : 'completed',
+    });
+  }
 }

@@ -13,7 +13,7 @@ import {
   CreateFieldEvidenceNoteSchema,
   truncateAtWordBoundary,
 } from '@painradar/shared';
-import { buildClusterDossier, loadPrompt } from '@painradar/worker';
+import { buildClusterDossier, initBatchPipelineRun, loadPrompt } from '@painradar/worker';
 import { Queue } from 'bullmq';
 import { Router, type Router as ExpressRouter } from 'express';
 import mongoose from 'mongoose';
@@ -130,7 +130,7 @@ brainRouter.post('/run', async (req, res, next) => {
     }
 
     const clusters = await Cluster.find().sort({ score: -1 }).lean();
-    const jobIds: string[] = [];
+    const eligibleClusterIds: string[] = [];
     let ineligible = 0;
 
     for (const c of clusters) {
@@ -139,10 +139,24 @@ brainRouter.post('/run', async (req, res, next) => {
         ineligible += 1;
         continue;
       }
+      eligibleClusterIds.push(String(c._id));
+    }
+
+    const pipelineRun =
+      eligibleClusterIds.length > 0
+        ? await initBatchPipelineRun('brain_run', eligibleClusterIds.length, redis)
+        : null;
+
+    const jobIds: string[] = [];
+    for (const cid of eligibleClusterIds) {
       const job = await brainQueue.add(
         'analyze-cluster',
-        { clusterId: String(c._id), force },
-        { jobId: `brain-${String(c._id)}-${Date.now()}` },
+        {
+          clusterId: cid,
+          force,
+          ...(pipelineRun ? { pipelineRunId: String(pipelineRun._id) } : {}),
+        },
+        { jobId: `brain-${cid}-${Date.now()}` },
       );
       if (job.id) jobIds.push(job.id);
     }
