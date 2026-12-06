@@ -269,13 +269,10 @@ describe('Notification event hooks (clusterEligible, briefReady, manual pipeline
     };
     const gateway = {
       generateJson: vi.fn(async () => ({
-        ok: true,
-        value: validEvidencePlan,
-        tokensIn: 100,
-        tokensOut: 100,
-        rawOutput: '{}',
-        errorCode: null,
-        errorMessage: null,
+        text: JSON.stringify(validEvidencePlan),
+        inputTokens: 100,
+        outputTokens: 100,
+        model: 'm',
       })),
     } as never;
 
