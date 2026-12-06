@@ -62,6 +62,7 @@ vi.mock('@painradar/db', () => ({
 
 import {
   EmailNotificationCoordinator,
+  renderEmailContent,
   type EmailSettingsSnapshot,
 } from '../notify/emailService.js';
 import {
@@ -350,5 +351,36 @@ describe('EmailNotificationCoordinator', () => {
       html: '<p>Hello</p>',
     });
     fetchSpy.mockRestore();
+  });
+
+  it('renders PainRadar-themed HTML and text templates for bundled events and escapes HTML', () => {
+    const rendered = renderEmailContent(
+      [
+        {
+          eventKey: 't1',
+          eventType: 'briefReady',
+          title: 'Brief <script>alert(1)</script>',
+          summaryLines: ['Verdict: hold (payment_evidence_missing)', 'Evidence plan: done'],
+          linkPath: '/brain/b1',
+        },
+        {
+          eventKey: 't2',
+          eventType: 'problemAlerts',
+          title: 'Connector failed twice',
+          summaryLines: ['Status: HTTP 502'],
+          linkPath: '/notifications',
+        },
+      ],
+      'https://app.example.com/',
+    );
+
+    expect(rendered.subject).toContain('2 updates');
+    expect(rendered.html).toContain('PainRadar');
+    expect(rendered.html).toContain('READY FOR INTERVIEWS');
+    expect(rendered.html).toContain('PROBLEM ALERT');
+    expect(rendered.html).toContain('https://app.example.com/brain/b1');
+    expect(rendered.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(rendered.html).not.toContain('<script>');
+    expect(rendered.text).toContain('https://app.example.com/notifications');
   });
 });

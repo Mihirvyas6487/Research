@@ -1,6 +1,7 @@
 import { Notification, NotificationLog, Settings, User } from '@painradar/db';
 import type { Logger } from 'pino';
 import { createEmailProvider, type EmailProvider } from './emailProvider.js';
+import { buildLavishEmail } from './emailTemplates.js';
 import { isInQuietHours, type QuietHoursConfig } from './rules.js';
 
 export type EmailEventType =
@@ -30,45 +31,11 @@ export interface EmailSettingsSnapshot {
   timezone: string;
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export function renderEmailContent(
   events: EmailEventInput[],
   baseUrl: string,
 ): { subject: string; text: string; html: string } {
-  const cleanBase = baseUrl.replace(/\/$/, '');
-  const subject =
-    events.length === 1
-      ? `[PainRadar] ${events[0]!.title}`
-      : `[PainRadar] ${events.length} updates: ${events.map((e) => e.title).slice(0, 2).join(', ')}`;
-
-  const textParts = events.map((ev) => {
-    const url = `${cleanBase}${ev.linkPath}`;
-    return [ev.title, ...ev.summaryLines, `Open: ${url}`].join('\n');
-  });
-  const text = textParts.join('\n\n---\n\n');
-
-  const htmlSections = events.map((ev) => {
-    const url = `${cleanBase}${ev.linkPath}`;
-    const items = ev.summaryLines.map((l) => `<li>${escapeHtml(l)}</li>`).join('');
-    return `<div style="margin-bottom:16px;padding:12px;border:1px solid #e2e8f0;border-radius:8px;">
-      <h3 style="margin:0 0 8px 0;font-size:15px;">${escapeHtml(ev.title)}</h3>
-      <ul style="margin:0 0 8px 18px;padding:0;font-size:13px;">${items}</ul>
-      <a href="${escapeHtml(url)}" style="color:#4f46e5;font-size:13px;">Open in PainRadar</a>
-    </div>`;
-  });
-
-  const html = `<div style="font-family:system-ui,-apple-system,sans-serif;color:#0f172a;">
-    ${htmlSections.join('')}
-  </div>`;
-
-  return { subject, text, html };
+  return buildLavishEmail(events, baseUrl);
 }
 
 export async function loadEmailSettingsSnapshot(): Promise<EmailSettingsSnapshot> {

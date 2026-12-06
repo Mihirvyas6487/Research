@@ -6,7 +6,7 @@ import {
   UpdateNotificationPrefsSchema,
   UpsertAlertRulesSchema,
 } from '@painradar/shared';
-import { createEmailProvider, getEmailConfigStatus } from '@painradar/worker';
+import { createEmailProvider, getEmailConfigStatus, renderEmailContent } from '@painradar/worker';
 import { Router, type Router as ExpressRouter } from 'express';
 import webpush from 'web-push';
 import { getEnv } from '../config/env.js';
@@ -309,11 +309,28 @@ notificationsRouter.post('/test-email', async (req: AuthenticatedRequest, res, n
       'http://localhost:5173'
     ).replace(/\/$/, '');
 
+    const rendered = renderEmailContent(
+      [
+        {
+          eventKey: `test-email:${Date.now()}`,
+          eventType: 'pipelineRunFinished',
+          title: 'Email Delivery Verified',
+          summaryLines: [
+            `Provider: ${provider.name}`,
+            `Recipients: ${recipient}`,
+            'Status: Ready for pipeline, brief, and alert notifications',
+          ],
+          linkPath: '/settings',
+        },
+      ],
+      baseUrl,
+    );
+
     await provider.send({
       to: recipient,
       subject: '[PainRadar] Test Email Notification',
-      text: `PainRadar email delivery is configured and working.\n\nOpen Settings: ${baseUrl}/settings`,
-      html: `<p>PainRadar email delivery is configured and working.</p><p><a href="${baseUrl}/settings">Open Settings</a></p>`,
+      text: rendered.text,
+      html: rendered.html,
     });
 
     await NotificationLog.create({
