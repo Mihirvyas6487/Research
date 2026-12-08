@@ -157,12 +157,12 @@ export function DashboardPage() {
       </section>
 
       {/* Charts */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="space-y-6">
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4">
             Items Collected per Day by Source
           </h2>
-          <div className="h-64 w-full">
+          <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={timeseriesQuery.data?.series ?? []}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--pr-grid-stroke)" />
@@ -182,22 +182,26 @@ export function DashboardPage() {
                   itemStyle={tooltipItemStyle}
                 />
                 <Legend wrapperStyle={{ color: 'var(--pr-text-secondary)', fontSize: '12px' }} />
-                <Line type="monotone" dataKey="hn" name="Hacker News" stroke="#6366f1" strokeWidth={2} />
-                <Line
-                  type="monotone"
-                  dataKey="stackexchange"
-                  name="Stack Exchange"
-                  stroke="#0ea5e9"
-                  strokeWidth={2}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="googlesheets"
-                  name="Google Sheets"
-                  stroke="#f59e0b"
-                  strokeWidth={2}
-                />
-                <Line type="monotone" dataKey="manual" name="Manual" stroke="#10b981" strokeWidth={2} />
+                {[
+                  { key: 'hn', name: 'Hacker News', color: '#6366f1' },
+                  { key: 'stackexchange', name: 'Stack Exchange', color: '#0ea5e9' },
+                  { key: 'appstore', name: 'Apple App Store', color: '#ec4899' },
+                  { key: 'discourse', name: 'Discourse / Forums', color: '#8b5cf6' },
+                  { key: 'cfpb', name: 'CFPB Complaints', color: '#ef4444' },
+                  { key: 'youtube', name: 'YouTube', color: '#f43f5e' },
+                  { key: 'bluesky', name: 'Bluesky', color: '#38bdf8' },
+                  { key: 'googlesheets', name: 'Google Sheets', color: '#f59e0b' },
+                  { key: 'manual', name: 'Manual', color: '#10b981' },
+                ].map((s) => (
+                  <Line
+                    key={s.key}
+                    type="monotone"
+                    dataKey={s.key}
+                    name={s.name}
+                    stroke={s.color}
+                    strokeWidth={2}
+                  />
+                ))}
               </LineChart>
             </ResponsiveContainer>
           </div>

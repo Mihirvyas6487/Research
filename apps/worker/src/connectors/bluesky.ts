@@ -5,6 +5,8 @@ import { computeContentHash, stripHtmlToText } from '../utils/hash.js';
 import type { Connector, WatchTargetInput } from './types.js';
 
 const BSKY_PUBLIC_SEARCH = 'https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts';
+const BSKY_AUTH_BASE = 'https://bsky.social/xrpc';
+const BSKY_USER_AGENT = 'PainRadar/1.0 (https://github.com/painradar; read-only research)';
 
 export const DEFAULT_BLUESKY_TARGETS: Array<{
   value: string;
@@ -65,13 +67,16 @@ export function atUriToBskyUrl(uri: string, handle?: string | null): string {
 }
 
 export interface BlueskyConnectorDeps {
+  handle?: string;
+  appPassword?: string;
   redis?: Redis;
   fetchFn?: typeof fetch;
   isEnabledFn?: () => Promise<boolean>;
 }
 
 /**
- * Fetches public Bluesky posts via the unauthenticated `app.bsky.feed.searchPosts` XRPC API.
+ * Fetches public Bluesky posts via `app.bsky.feed.searchPosts`.
+ * Supports optional free `BLUESKY_HANDLE` + `BLUESKY_APP_PASSWORD` session auth to avoid public edge 403 blocks.
  */
 export class BlueskyConnector implements Connector {
   public readonly name = 'bluesky' as const;
@@ -80,14 +85,39 @@ export class BlueskyConnector implements Connector {
     windowMs: 5 * 60 * 1000,
   };
 
+  private readonly handle?: string;
+  private readonly appPassword?: string;
   private readonly redis?: Redis;
   private readonly fetchFn: typeof fetch;
   private readonly isEnabledFn?: () => Promise<boolean>;
 
   constructor(deps: BlueskyConnectorDeps = {}) {
+    this.handle = deps.handle ?? process.env.BLUESKY_HANDLE;
+    this.appPassword = deps.appPassword ?? process.env.BLUESKY_APP_PASSWORD;
     this.redis = deps.redis;
     this.fetchFn = deps.fetchFn ?? fetch;
     this.isEnabledFn = deps.isEnabledFn;
+  }
+
+  private async getAccessJwt(): Promise<string | null> {
+    const identifier = this.handle?.trim();
+    const password = this.appPassword?.trim();
+    if (!identifier || !password) return null;
+
+    const res = await this.fetchFn(`${BSKY_AUTH_BASE}/com.atproto.server.createSession`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': BSKY_USER_AGENT,
+      },
+      body: JSON.stringify({ identifier, password }),
+    });
+    if (!res.ok) {
+      throw new Error(`Bluesky auth failed: ${res.status} ${res.statusText}`);
+    }
+    const session = (await res.json()) as { accessJwt?: string };
+    return session.accessJwt ?? null;
   }
 
   public async isEnabled(): Promise<boolean> {
@@ -120,10 +150,25 @@ export class BlueskyConnector implements Connector {
       params.set('since', since.toISOString());
     }
 
-    const res = await this.fetchFn(`${BSKY_PUBLIC_SEARCH}?${params.toString()}`, {
-      headers: { Accept: 'application/json' },
-    });
+    const accessJwt = await this.getAccessJwt();
+    const searchUrl = accessJwt
+      ? `${BSKY_AUTH_BASE}/app.bsky.feed.searchPosts`
+      : BSKY_PUBLIC_SEARCH;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': BSKY_USER_AGENT,
+    };
+    if (accessJwt) {
+      headers.Authorization = `Bearer ${accessJwt}`;
+    }
+
+    const res = await this.fetchFn(`${searchUrl}?${params.toString()}`, { headers });
     if (!res.ok) {
+      if (res.status === 403 && !accessJwt) {
+        throw new Error(
+          'Bluesky public search returned 403 Forbidden. Add free BLUESKY_HANDLE and BLUESKY_APP_PASSWORD (Settings > App Passwords) to .env to authenticate.',
+        );
+      }
       throw new Error(`Bluesky API error: ${res.status} ${res.statusText}`);
     }
 
