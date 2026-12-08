@@ -1,5 +1,10 @@
 import mongoose, { Document, Schema } from 'mongoose';
-import { DEFAULT_CONSTRAINT_PROFILE, type ConstraintProfile } from '@painradar/shared';
+import {
+  DEFAULT_ALLOWED_PROBLEM_SCOPES,
+  DEFAULT_CONSTRAINT_PROFILE,
+  type ConstraintProfile,
+  type ProblemScope,
+} from '@painradar/shared';
 
 export interface ISettings extends Document {
   singletonKey: string;
@@ -91,6 +96,11 @@ export interface ISettings extends Document {
       weeklySummary: boolean;
     };
   };
+  scopeFiltering: {
+    enabled: boolean;
+    allowedScopes: ProblemScope[];
+    includeUntagged: boolean;
+  };
   retentionDays: number;
   createdAt: Date;
   updatedAt: Date;
@@ -144,7 +154,7 @@ const SettingsSchema = new Schema<ISettings>(
       evidencePlan: { type: String, default: '' },
     },
     promptVersions: {
-      extraction: { type: String, default: 'v2.1' },
+      extraction: { type: String, default: 'v2.2' },
       analysis: { type: String, default: 'v2.2' },
       concepts: { type: String, default: 'v2' },
       critic: { type: String, default: 'v2.1' },
@@ -203,6 +213,11 @@ const SettingsSchema = new Schema<ISettings>(
         problemAlerts: { type: Boolean, default: true },
         weeklySummary: { type: Boolean, default: true },
       },
+    },
+    scopeFiltering: {
+      enabled: { type: Boolean, default: true },
+      allowedScopes: { type: [String], default: DEFAULT_ALLOWED_PROBLEM_SCOPES },
+      includeUntagged: { type: Boolean, default: true },
     },
     retentionDays: { type: Number, default: 180 },
   },

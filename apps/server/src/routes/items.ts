@@ -259,6 +259,8 @@ itemsRouter.get('/:id', async (req, res, next) => {
         quoteFragmented: Boolean(r.quoteFragmented),
         payDowngraded: Boolean(r.payDowngraded),
         whoHasIt: r.whoHasIt,
+        affectedPopulation: r.affectedPopulation ?? null,
+        problemScope: r.problemScope ?? null,
         currentWorkaround: r.currentWorkaround,
         tools: r.tools,
         solutionStatus: r.solutionStatus,

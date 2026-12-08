@@ -1,5 +1,10 @@
 import { Cluster, Item, PainRecord, Settings } from '@painradar/db';
-import { computeClusterScore, truncateAtWordBoundary, type ClusterScoreWeights } from '@painradar/shared';
+import {
+  buildProblemScopeMongoFilter,
+  computeClusterScore,
+  truncateAtWordBoundary,
+  type ClusterScoreWeights,
+} from '@painradar/shared';
 import type { Logger } from 'pino';
 import { buildClusterDossier } from '../brain/dossier.js';
 import { cosineSimilarity, tokenizeToVector } from '../clustering/similarity.js';
@@ -31,15 +36,18 @@ export async function processClusterJob(deps: {
   const similarityThreshold = settings?.thresholds?.clusterSimilarityMin ?? 0.45;
   const weights: ClusterScoreWeights = settings?.scoringWeights ?? DEFAULT_WEIGHTS;
 
-  // Re-cluster ALL latest-generation, quote-verified, non-legacy v2.1 PainRecords
-  const allVerifiedV21 = await PainRecord.find({
+  const scopeFilter = buildProblemScopeMongoFilter(settings?.scopeFiltering);
+
+  // Re-cluster ALL latest-generation, quote-verified, non-legacy v2.1/v2.2 PainRecords allowed by problem scope
+  const allVerified = await PainRecord.find({
     isLatest: true,
     quoteVerified: true,
     legacy: { $ne: true },
-    promptVersion: 'v2.1',
+    promptVersion: { $in: ['v2.1', 'v2.2'] },
+    ...scopeFilter,
   }).lean();
 
-  const notRelevantIds = allVerifiedV21.filter((r) => r.notRelevant).map((r) => r._id);
+  const notRelevantIds = allVerified.filter((r) => r.notRelevant).map((r) => r._id);
   if (notRelevantIds.length > 0) {
     await PainRecord.updateMany(
       { _id: { $in: notRelevantIds } },
@@ -47,7 +55,7 @@ export async function processClusterJob(deps: {
     );
   }
 
-  const activeRecords = allVerifiedV21.filter((r) => !r.notRelevant);
+  const activeRecords = allVerified.filter((r) => !r.notRelevant);
   if (activeRecords.length === 0) {
     await Cluster.deleteMany({
       'manualOverrides.membershipLocked': { $ne: true },
@@ -176,8 +184,9 @@ export async function processClusterJob(deps: {
       isLatest: true,
       quoteVerified: true,
       legacy: { $ne: true },
-      promptVersion: 'v2.1',
+      promptVersion: { $in: ['v2.1', 'v2.2'] },
       notRelevant: { $ne: true },
+      ...scopeFilter,
     }).lean();
     if (members.length === 0) {
       await Cluster.deleteOne({ _id: bucket.id });

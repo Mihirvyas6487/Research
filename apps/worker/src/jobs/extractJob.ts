@@ -2,7 +2,9 @@ import mongoose from 'mongoose';
 import { Cluster, ExtractionTrace, Item, LlmUsage, PainRecord, Settings } from '@painradar/db';
 import {
   ExtractionV2RecordSchema,
+  ProblemScopeSchema,
   RESPONSE_SCHEMA_VERSION,
+  RESPONSE_SCHEMA_VERSION_V2_2,
   type EvidenceVoice,
   type ExtractionV2Record,
   type PaySignalV2,
@@ -100,6 +102,26 @@ export const EXTRACTION_V2_RESPONSE_SCHEMA: Record<string, unknown> = {
   },
 };
 
+export const EXTRACTION_V2_2_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties: {
+      ...(EXTRACTION_V2_RESPONSE_SCHEMA.items as { properties: Record<string, unknown> }).properties,
+      affected_population: { type: 'STRING', nullable: true },
+      problem_scope: {
+        type: 'STRING',
+        enum: ['mass_human', 'smb_or_professional', 'niche_tech_dev', 'product_feedback'],
+      },
+    },
+    required: [
+      ...(EXTRACTION_V2_RESPONSE_SCHEMA.items as { required: string[] }).required,
+      'affected_population',
+      'problem_scope',
+    ],
+  },
+};
+
 function normalizeProductName(input: string): string {
   return input
     .toLowerCase()
@@ -136,7 +158,10 @@ export interface RejectedRecordDetail {
   issues: Array<{ path: string; code: string; message: string }>;
 }
 
-export function validateRecordsIndividually(rawText: string): {
+export function validateRecordsIndividually(
+  rawText: string,
+  requireScope = false,
+): {
   isArray: boolean;
   parseError?: string;
   totalCount: number;
@@ -169,8 +194,14 @@ export function validateRecordsIndividually(rawText: string): {
   const valid: ExtractionV2Record[] = [];
   const rejected: RejectedRecordDetail[] = [];
 
+  const recordSchema = requireScope
+    ? ExtractionV2RecordSchema.extend({
+        problem_scope: ProblemScopeSchema,
+      })
+    : ExtractionV2RecordSchema;
+
   parsedJson.forEach((entry, idx) => {
-    const res = ExtractionV2RecordSchema.safeParse(entry);
+    const res = recordSchema.safeParse(entry);
     if (res.success) {
       valid.push(res.data);
     } else {
@@ -467,6 +498,8 @@ export async function processExtractJob(
           quoteFragmented: Boolean(r.quoteFragmented),
           payDowngraded: Boolean(r.payDowngraded),
           whoHasIt: r.whoHasIt,
+          affectedPopulation: r.affectedPopulation ?? null,
+          problemScope: r.problemScope ?? null,
           currentWorkaround: r.currentWorkaround,
           tools: r.tools,
           solutionStatus: r.solutionStatus,
@@ -523,14 +556,18 @@ export async function processExtractJob(
     maxInputChars,
   });
 
+  const isV22 = prompt.version === 'v2.2';
+  const activeSchemaVersion = isV22 ? RESPONSE_SCHEMA_VERSION_V2_2 : RESPONSE_SCHEMA_VERSION;
+  const activeResponseSchema = isV22 ? EXTRACTION_V2_2_RESPONSE_SCHEMA : EXTRACTION_V2_RESPONSE_SCHEMA;
+
   try {
     let result = await deps.gateway.generateJson({
       systemPrompt: prompt.content,
       userPrompt,
       promptVersion: prompt.version,
       promptContentHash: prompt.contentHash,
-      responseSchemaVersion: RESPONSE_SCHEMA_VERSION,
-      responseSchema: EXTRACTION_V2_RESPONSE_SCHEMA,
+      responseSchemaVersion: activeSchemaVersion,
+      responseSchema: activeResponseSchema,
       temperature: 0.1,
       maxOutputTokens,
       isPrivate: Boolean(item.isPrivate),
@@ -552,7 +589,7 @@ export async function processExtractJob(
       cached: result.cached,
     });
 
-    let validationResult = validateRecordsIndividually(result.text);
+    let validationResult = validateRecordsIndividually(result.text, isV22);
     let attemptsMade = 1;
 
     if (!validationResult.isArray || validationResult.rejected.length > 0) {
@@ -572,8 +609,8 @@ export async function processExtractJob(
         userPrompt: repairPrompt,
         promptVersion: prompt.version,
         promptContentHash: prompt.contentHash,
-        responseSchemaVersion: RESPONSE_SCHEMA_VERSION,
-        responseSchema: EXTRACTION_V2_RESPONSE_SCHEMA,
+        responseSchemaVersion: activeSchemaVersion,
+        responseSchema: activeResponseSchema,
         temperature: 0.1,
         maxOutputTokens,
         isPrivate: Boolean(item.isPrivate),
@@ -596,7 +633,7 @@ export async function processExtractJob(
         cached: result.cached,
       });
 
-      validationResult = validateRecordsIndividually(result.text);
+      validationResult = validateRecordsIndividually(result.text, isV22);
     }
 
     if (!item.isPrivate && ExtractionTrace?.create) {
@@ -683,6 +720,8 @@ export async function processExtractJob(
         quoteFragmented: quoteCheck.quoteFragmented,
         payDowngraded,
         whoHasIt: rec.who_has_it,
+        affectedPopulation: rec.affected_population ?? null,
+        problemScope: rec.problem_scope ?? null,
         currentWorkaround: rec.current_workaround,
         tools: rec.tools_mentioned,
         solutionStatus: rec.solution_status,

@@ -56,6 +56,11 @@ settingsRouter.patch('/', validateBody(UpdateSettingsSchema), async (req: Authen
         if (v !== undefined) setOps[`promptVersions.${k}`] = v;
       }
     }
+    if (body.scopeFiltering) {
+      for (const [k, v] of Object.entries(body.scopeFiltering)) {
+        if (v !== undefined) setOps[`scopeFiltering.${k}`] = v;
+      }
+    }
     if (body.brainEligibility) {
       for (const [k, v] of Object.entries(body.brainEligibility)) {
         if (v !== undefined) setOps[`brainEligibility.${k}`] = v;

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Cluster, Item, PainRecord, Settings } from '@painradar/db';
+import { buildProblemScopeMongoFilter } from '@painradar/shared';
 import { defaultEmailCoordinator } from '../notify/emailService.js';
 import { DateTime } from 'luxon';
 
@@ -12,6 +13,8 @@ export interface DossierRecordEntry {
   source: string;
   authorKey: string;
   whoHasIt?: string | null;
+  affectedPopulation?: string | null;
+  problemScope?: string | null;
   painStatement: string;
   verifiedQuote: string;
   evidenceVoice: string | null;
@@ -165,12 +168,14 @@ export async function buildClusterDossier(
   const minItems = settings?.brainEligibility?.minDistinctItems ?? 2;
   const minRecords = settings?.brainEligibility?.minRecords ?? 5;
 
+  const scopeFilter = buildProblemScopeMongoFilter(settings?.scopeFiltering);
   const rawRecords = await PainRecord.find({
     clusterId: cluster._id,
     isLatest: true,
     quoteVerified: true,
     legacy: { $ne: true },
     notRelevant: { $ne: true },
+    ...scopeFilter,
   }).lean();
 
   const itemIds = Array.from(new Set(rawRecords.map((r) => String(r.itemId))));
@@ -225,6 +230,8 @@ export async function buildClusterDossier(
       source: parent.source,
       authorKey: r.authorKey,
       whoHasIt: r.whoHasIt ?? null,
+      affectedPopulation: r.affectedPopulation ?? null,
+      problemScope: r.problemScope ?? null,
       painStatement: r.painStatement,
       verifiedQuote: r.verbatimQuote,
       evidenceVoice: r.evidenceVoice,

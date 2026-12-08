@@ -5,6 +5,7 @@ import type {
   FrequencySignal,
   PaySignalV2,
   PostType,
+  ProblemScope,
   SolutionStatus,
 } from '@painradar/shared';
 
@@ -24,6 +25,8 @@ export interface IPainRecord {
   quoteFragmented: boolean;
   payDowngraded: boolean;
   whoHasIt: string | null;
+  affectedPopulation: string | null;
+  problemScope: ProblemScope | null;
   currentWorkaround: string | null;
   tools: string[];
   solutionStatus: SolutionStatus | null;
@@ -72,6 +75,13 @@ const PainRecordSchema = new Schema<IPainRecord>(
     quoteFragmented: { type: Boolean, required: true, default: false },
     payDowngraded: { type: Boolean, required: true, default: false },
     whoHasIt: { type: String, default: null },
+    affectedPopulation: { type: String, default: null },
+    problemScope: {
+      type: String,
+      enum: ['mass_human', 'smb_or_professional', 'niche_tech_dev', 'product_feedback', null],
+      default: null,
+      index: true,
+    },
     currentWorkaround: { type: String, default: null },
     tools: { type: [String], default: [] },
     solutionStatus: {

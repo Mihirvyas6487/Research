@@ -10,6 +10,7 @@ import {
 } from '@painradar/db';
 import {
   BriefReviewSchema,
+  buildProblemScopeMongoFilter,
   CreateFieldEvidenceNoteSchema,
   truncateAtWordBoundary,
 } from '@painradar/shared';
@@ -36,15 +37,18 @@ function deriveItemKind(title: string): string {
 
 brainRouter.get('/eligibility', async (_req, res, next) => {
   try {
-    const clusterIdsWithV21 = await PainRecord.distinct('clusterId', {
-      promptVersion: 'v2.1',
+    const settings = await Settings.findOne({ singletonKey: 'global' }).lean();
+    const scopeFilter = buildProblemScopeMongoFilter(settings?.scopeFiltering);
+    const clusterIdsWithV2 = await PainRecord.distinct('clusterId', {
+      promptVersion: { $in: ['v2.1', 'v2.2'] },
       isLatest: true,
       quoteVerified: true,
       legacy: { $ne: true },
       clusterId: { $ne: null },
+      ...scopeFilter,
     });
 
-    const clusters = await Cluster.find({ _id: { $in: clusterIdsWithV21 } })
+    const clusters = await Cluster.find({ _id: { $in: clusterIdsWithV2 } })
       .sort({ score: -1 })
       .lean();
 

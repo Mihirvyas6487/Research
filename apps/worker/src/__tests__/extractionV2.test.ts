@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ExtractionV2ArraySchema } from '@painradar/shared';
+import {
+  buildProblemScopeMongoFilter,
+  ExtractionV2ArraySchema,
+  isAllowedByProblemScope,
+} from '@painradar/shared';
 import {
   containsPurchaseLanguage,
   trimQuoteTo40Words,
@@ -7,6 +11,7 @@ import {
   verifyV2QuoteWithDetails,
 } from '../llm/evidence.js';
 import { loadPrompt } from '../llm/promptRegistry.js';
+import { validateRecordsIndividually } from '../jobs/extractJob.js';
 import { computeContentHash, decodeHtmlEntities, stripHtmlToText } from '../utils/hash.js';
 
 describe('Extraction v2 text cleaning, quote verification & schema', () => {
@@ -130,5 +135,59 @@ describe('Extraction v2 text cleaning, quote verification & schema', () => {
     expect(containsPurchaseLanguage('We pay $49/month for this tool.')).toBe(true);
     expect(containsPurchaseLanguage('We budgeted $2k for a license.')).toBe(true);
     expect(containsPurchaseLanguage('Use my Johnny.Decimal system.')).toBe(false);
+  });
+
+  it('loads extraction.v2.2.md, requires problem_scope in v2.2 validation, and filters scopes correctly', () => {
+    const prompt21 = loadPrompt('extraction', 'v2.1');
+    const prompt22 = loadPrompt('extraction', 'v2.2');
+    expect(prompt22.version).toBe('v2.2');
+    expect(prompt22.content).toContain('problem_scope');
+    expect(prompt22.content).toContain('mass_human');
+    expect(prompt22.content).toContain('smb_or_professional');
+    expect(prompt22.content).toContain('niche_tech_dev');
+    expect(prompt22.contentHash).not.toBe(prompt21.contentHash);
+
+    const recordWithoutScope = JSON.stringify([
+      {
+        author: 'post author',
+        post_type: 'complaint',
+        evidence_voice: 'first_hand_experience',
+        pain_statement: 'Reconciling payouts manually takes 3 hours.',
+        verbatim_quote: 'matching fees manually',
+        who_has_it: 'small store owners',
+        current_workaround: 'CSV',
+        tools_mentioned: [],
+        solution_status: 'unsolved',
+        solved_by: null,
+        pay_signal: 'none',
+        pay_evidence: null,
+        frequency_signal: 'weekly',
+        pain_intensity: 4,
+        confidence: 'high',
+        reason: 'Clear pain',
+      },
+    ]);
+    // v2.1 allows omitted problem_scope
+    expect(validateRecordsIndividually(recordWithoutScope, false).valid).toHaveLength(1);
+    // v2.2 requires valid problem_scope
+    expect(validateRecordsIndividually(recordWithoutScope, true).valid).toHaveLength(0);
+    expect(validateRecordsIndividually(recordWithoutScope, true).rejected).toHaveLength(1);
+
+    // Scope filtering defaults to mass_human + smb_or_professional
+    expect(isAllowedByProblemScope('mass_human')).toBe(true);
+    expect(isAllowedByProblemScope('smb_or_professional')).toBe(true);
+    expect(isAllowedByProblemScope('niche_tech_dev')).toBe(false);
+    expect(isAllowedByProblemScope('product_feedback')).toBe(false);
+    expect(isAllowedByProblemScope(null)).toBe(true);
+    expect(isAllowedByProblemScope(null, { includeUntagged: false })).toBe(false);
+    expect(isAllowedByProblemScope('niche_tech_dev', { enabled: false })).toBe(true);
+
+    expect(
+      buildProblemScopeMongoFilter({
+        enabled: true,
+        allowedScopes: ['mass_human'],
+        includeUntagged: false,
+      }),
+    ).toEqual({ problemScope: { $in: ['mass_human'] } });
   });
 });

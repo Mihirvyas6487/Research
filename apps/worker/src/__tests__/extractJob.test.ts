@@ -645,4 +645,52 @@ describe('processExtractJob (v2)', () => {
       ),
     ).toBe(true);
   });
+
+  it('extracts and stores problemScope and affectedPopulation with prompt v2.2', async () => {
+    const generateJson = vi.fn().mockResolvedValueOnce({
+      text: JSON.stringify([
+        {
+          author: 'post author',
+          post_type: 'complaint',
+          evidence_voice: 'first_hand_experience',
+          pain_statement: 'Founders spend Friday afternoons matching Stripe payouts manually.',
+          verbatim_quote: 'Every Friday I spend 3 hours exporting CSVs from Stripe and matching fees manually.',
+          who_has_it: 'small business founders',
+          affected_population: 'online merchants and small SaaS founders',
+          problem_scope: 'smb_or_professional',
+          current_workaround: 'CSV exports',
+          tools_mentioned: ['Stripe'],
+          solution_status: 'unsolved',
+          solved_by: null,
+          pay_signal: 'none',
+          pay_evidence: null,
+          frequency_signal: 'weekly',
+          pain_intensity: 4,
+          confidence: 'high',
+          reason: 'Direct workflow pain.',
+        },
+      ]),
+      inputTokens: 110,
+      outputTokens: 140,
+      estimatedCost: 0,
+      cached: false,
+      model: 'gemini-test-model',
+      promptVersion: 'v2.2',
+    });
+
+    const res = await processExtractJob(
+      { itemId: mockItemDoc._id, promptVersionOverride: 'v2.2', force: true },
+      { gateway: { generateJson } as unknown as GeminiGateway, logger },
+    );
+
+    expect(res.extractedCount).toBe(1);
+    expect(createdRecords[0]?.problemScope).toBe('smb_or_professional');
+    expect(createdRecords[0]?.affectedPopulation).toBe('online merchants and small SaaS founders');
+    expect(generateJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        promptVersion: 'v2.2',
+        responseSchemaVersion: 'v2.2',
+      }),
+    );
+  });
 });

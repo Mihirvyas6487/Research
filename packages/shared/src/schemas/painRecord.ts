@@ -1,6 +1,68 @@
 import { z } from 'zod';
 
 export const RESPONSE_SCHEMA_VERSION = 'v2.0';
+export const RESPONSE_SCHEMA_VERSION_V2_2 = 'v2.2';
+
+export const ProblemScopeSchema = z.enum([
+  'mass_human',
+  'smb_or_professional',
+  'niche_tech_dev',
+  'product_feedback',
+]);
+export type ProblemScope = z.infer<typeof ProblemScopeSchema>;
+
+export const DEFAULT_ALLOWED_PROBLEM_SCOPES: ProblemScope[] = [
+  'mass_human',
+  'smb_or_professional',
+];
+
+export const ALL_PROBLEM_SCOPES: ProblemScope[] = [
+  'mass_human',
+  'smb_or_professional',
+  'niche_tech_dev',
+  'product_feedback',
+];
+
+export interface ScopeFilteringConfig {
+  enabled?: boolean;
+  allowedScopes?: ProblemScope[];
+  includeUntagged?: boolean;
+}
+
+export function isAllowedByProblemScope(
+  scope: ProblemScope | string | null | undefined,
+  config?: ScopeFilteringConfig | null,
+): boolean {
+  if (config?.enabled === false) return true;
+  const allowed =
+    config?.allowedScopes && config.allowedScopes.length > 0
+      ? config.allowedScopes
+      : DEFAULT_ALLOWED_PROBLEM_SCOPES;
+  if (!scope) {
+    return config?.includeUntagged !== false;
+  }
+  return allowed.includes(scope as ProblemScope);
+}
+
+export function buildProblemScopeMongoFilter(
+  config?: ScopeFilteringConfig | null,
+): Record<string, unknown> {
+  if (config?.enabled === false) return {};
+  const allowed =
+    config?.allowedScopes && config.allowedScopes.length > 0
+      ? config.allowedScopes
+      : DEFAULT_ALLOWED_PROBLEM_SCOPES;
+  if (config?.includeUntagged !== false) {
+    return {
+      $or: [
+        { problemScope: { $in: allowed } },
+        { problemScope: null },
+        { problemScope: { $exists: false } },
+      ],
+    };
+  }
+  return { problemScope: { $in: allowed } };
+}
 
 export const PostTypeSchema = z.enum([
   'complaint',
@@ -55,6 +117,8 @@ export const ExtractionV2RecordSchema = z.object({
     .min(1)
     .refine((v) => countWords(v) <= 80, 'verbatim_quote must be at most 80 words'),
   who_has_it: z.string().trim().nullable(),
+  affected_population: z.string().trim().nullable().optional().default(null),
+  problem_scope: ProblemScopeSchema.nullable().optional().default(null),
   current_workaround: z.string().trim().nullable(),
   tools_mentioned: z.array(z.string().trim()).default([]),
   solution_status: SolutionStatusSchema,
@@ -88,6 +152,8 @@ export interface PainRecordDto {
   quoteFragmented?: boolean;
   payDowngraded?: boolean;
   whoHasIt: string | null;
+  affectedPopulation?: string | null;
+  problemScope?: ProblemScope | null;
   currentWorkaround: string | null;
   tools: string[];
   solutionStatus: SolutionStatus | null;

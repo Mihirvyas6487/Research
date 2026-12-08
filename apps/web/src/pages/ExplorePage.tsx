@@ -372,6 +372,16 @@ export function ExplorePage() {
                                       <span>· {rec.evidenceVoice}</span>
                                       <span>· {rec.paySignal}</span>
                                       <span>· intensity {rec.painIntensity}/5</span>
+                                      {rec.problemScope && (
+                                        <span className="rounded bg-violet-100 dark:bg-violet-950 px-1.5 py-0.5 text-[10px] font-medium text-violet-800 dark:text-violet-200">
+                                          {rec.problemScope}
+                                        </span>
+                                      )}
+                                      {rec.affectedPopulation && (
+                                        <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                                          · {rec.affectedPopulation}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
                                   <div className="text-sm font-medium">{rec.painStatement}</div>

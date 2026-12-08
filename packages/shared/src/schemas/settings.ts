@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ConstraintProfileSchema, type ConstraintProfile } from './brain.js';
+import { ProblemScopeSchema, type ProblemScope } from './painRecord.js';
 
 export const LlmTierSchema = z.enum(['free', 'paid']);
 export type LlmTier = z.infer<typeof LlmTierSchema>;
@@ -46,12 +47,19 @@ export const UpdateSettingsSchema = z.object({
     .optional(),
   promptVersions: z
     .object({
-      extraction: z.enum(['v2', 'v2.1']).optional(),
+      extraction: z.enum(['v2', 'v2.1', 'v2.2']).optional(),
       analysis: z.enum(['v2', 'v2.1', 'v2.2']).optional(),
       concepts: z.enum(['v2']).optional(),
       critic: z.enum(['v2', 'v2.1']).optional(),
       validation: z.enum(['v2']).optional(),
       evidencePlan: z.enum(['v1', 'v2']).optional(),
+    })
+    .optional(),
+  scopeFiltering: z
+    .object({
+      enabled: z.boolean().optional(),
+      allowedScopes: z.array(ProblemScopeSchema).min(1).optional(),
+      includeUntagged: z.boolean().optional(),
     })
     .optional(),
   constraintProfile: ConstraintProfileSchema.partial().optional(),
@@ -192,6 +200,11 @@ export interface SettingsDto {
     };
   };
   retentionDays: number;
+  scopeFiltering?: {
+    enabled: boolean;
+    allowedScopes: ProblemScope[];
+    includeUntagged: boolean;
+  };
 }
 
 export interface LlmUsageSummaryDto {

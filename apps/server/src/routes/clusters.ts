@@ -1,5 +1,6 @@
 import { Cluster, Item, PainRecord, Settings } from '@painradar/db';
 import {
+  buildProblemScopeMongoFilter,
   ClustersQuerySchema,
   CreateClusterSchema,
   MarkRecordNotRelevantSchema,
@@ -125,12 +126,14 @@ clustersRouter.get('/preview', async (req, res, next) => {
       throw new AppError(400, 'INVALID_THRESHOLD', 'threshold must be between 0 and 1');
     }
 
+    const scopeFilter = buildProblemScopeMongoFilter(settings?.scopeFiltering);
     const records = await PainRecord.find({
       isLatest: true,
       quoteVerified: true,
       legacy: { $ne: true },
-      promptVersion: 'v2.1',
+      promptVersion: { $in: ['v2.1', 'v2.2'] },
       notRelevant: { $ne: true },
+      ...scopeFilter,
     })
       .select({ _id: 1, painStatement: 1, whoHasIt: 1, currentWorkaround: 1, notRelevant: 1 })
       .lean();
@@ -154,11 +157,14 @@ clustersRouter.get('/preview', async (req, res, next) => {
 
 clustersRouter.get('/records', async (_req, res, next) => {
   try {
+    const settings = await Settings.findOne({ singletonKey: 'global' }).lean();
+    const scopeFilter = buildProblemScopeMongoFilter(settings?.scopeFiltering);
     const records = await PainRecord.find({
       isLatest: true,
       quoteVerified: true,
       legacy: { $ne: true },
-      promptVersion: 'v2.1',
+      promptVersion: { $in: ['v2.1', 'v2.2'] },
+      ...scopeFilter,
     })
       .sort({ createdAt: -1 })
       .lean();

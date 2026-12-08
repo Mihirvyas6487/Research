@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ALL_PROBLEM_SCOPES,
+  DEFAULT_ALLOWED_PROBLEM_SCOPES,
   DEFAULT_CONSTRAINT_PROFILE,
   type ConstraintProfile,
   type FilterAuditResultDto,
   type LlmUsageSummaryDto,
+  type ProblemScope,
   type SettingsDto,
 } from '@painradar/shared';
 import { Bell, Download, Send, Trash2 } from 'lucide-react';
@@ -77,7 +80,14 @@ export function SettingsPage() {
   const [tempCritic, setTempCritic] = useState(0.1);
   const [tempValidation, setTempValidation] = useState(0.4);
   const [tempEvidencePlan, setTempEvidencePlan] = useState(0.3);
-  const [extractionPromptVersion, setExtractionPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
+  const [extractionPromptVersion, setExtractionPromptVersion] = useState<'v2' | 'v2.1' | 'v2.2'>(
+    'v2.2',
+  );
+  const [scopeFilteringEnabled, setScopeFilteringEnabled] = useState(true);
+  const [allowedProblemScopes, setAllowedProblemScopes] = useState<ProblemScope[]>(
+    DEFAULT_ALLOWED_PROBLEM_SCOPES,
+  );
+  const [includeUntaggedScopes, setIncludeUntaggedScopes] = useState(true);
   const [analysisPromptVersion, setAnalysisPromptVersion] = useState<'v2' | 'v2.1' | 'v2.2'>('v2.2');
   const [evidencePlanPromptVersion, setEvidencePlanPromptVersion] = useState<'v1' | 'v2'>('v2');
   const [criticPromptVersion, setCriticPromptVersion] = useState<'v2' | 'v2.1'>('v2.1');
@@ -223,8 +233,19 @@ export function SettingsPage() {
     setTempValidation(s.brainTemperatures?.validationPlan ?? 0.4);
     setTempEvidencePlan(s.brainTemperatures?.evidencePlan ?? 0.3);
     setExtractionPromptVersion(
-      s.promptVersions?.extraction === 'v2' ? 'v2' : 'v2.1',
+      s.promptVersions?.extraction === 'v2'
+        ? 'v2'
+        : s.promptVersions?.extraction === 'v2.1'
+          ? 'v2.1'
+          : 'v2.2',
     );
+    if (s.scopeFiltering) {
+      setScopeFilteringEnabled(s.scopeFiltering.enabled !== false);
+      if (s.scopeFiltering.allowedScopes?.length) {
+        setAllowedProblemScopes(s.scopeFiltering.allowedScopes);
+      }
+      setIncludeUntaggedScopes(s.scopeFiltering.includeUntagged !== false);
+    }
     setAnalysisPromptVersion(
       s.promptVersions?.analysis === 'v2'
         ? 'v2'
@@ -306,6 +327,14 @@ export function SettingsPage() {
             analysis: analysisPromptVersion,
             evidencePlan: evidencePlanPromptVersion,
             critic: criticPromptVersion,
+          },
+          scopeFiltering: {
+            enabled: scopeFilteringEnabled,
+            allowedScopes:
+              allowedProblemScopes.length > 0
+                ? allowedProblemScopes
+                : DEFAULT_ALLOWED_PROBLEM_SCOPES,
+            includeUntagged: includeUntaggedScopes,
           },
           brainEligibility: {
             minDistinctNonBuilderAuthors: minNonBuilderAuthors,
@@ -493,12 +522,62 @@ export function SettingsPage() {
             </label>
             <select
               value={extractionPromptVersion}
-              onChange={(e) => setExtractionPromptVersion(e.target.value as 'v2' | 'v2.1')}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              onChange={(e) =>
+                setExtractionPromptVersion(e.target.value as 'v2' | 'v2.1' | 'v2.2')
+              }
+              className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             >
-              <option value="v2.1">v2.1 (tuned rules — recommended)</option>
+              <option value="v2.2">v2.2 (broad human &amp; SMB scope filtering — recommended)</option>
+              <option value="v2.1">v2.1 (tuned rules)</option>
               <option value="v2">v2 (original)</option>
             </select>
+          </div>
+          <div className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                Problem Scope Filtering (v2.2)
+              </span>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scopeFilteringEnabled}
+                  onChange={(e) => setScopeFilteringEnabled(e.target.checked)}
+                />
+                <span>Filter out excluded scopes before clustering &amp; Brain</span>
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              {ALL_PROBLEM_SCOPES.map((scope) => {
+                const checked = allowedProblemScopes.includes(scope);
+                return (
+                  <label key={scope} className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!scopeFilteringEnabled}
+                      checked={checked}
+                      onChange={() => {
+                        setAllowedProblemScopes((prev) => {
+                          if (prev.includes(scope)) {
+                            return prev.length > 1 ? prev.filter((s) => s !== scope) : prev;
+                          }
+                          return [...prev, scope];
+                        });
+                      }}
+                    />
+                    <span>{scope}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <label className="inline-flex items-center gap-2 cursor-pointer text-slate-600 dark:text-slate-300">
+              <input
+                type="checkbox"
+                disabled={!scopeFilteringEnabled}
+                checked={includeUntaggedScopes}
+                onChange={(e) => setIncludeUntaggedScopes(e.target.checked)}
+              />
+              <span>Include untagged legacy (v2.1) records</span>
+            </label>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">
