@@ -1,5 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
-import type { ItemStatus, SourceName, TopComment } from '@painradar/shared';
+import { SourceNameSchema, type ItemStatus, type SourceName, type TopComment } from '@painradar/shared';
 
 export interface IItem extends Document {
   source: SourceName;
@@ -45,7 +45,7 @@ const ItemSchema = new Schema<IItem>(
   {
     source: {
       type: String,
-      enum: ['hn', 'stackexchange', 'manual', 'googlesheets'],
+      enum: [...SourceNameSchema.options],
       required: true,
     },
     externalId: { type: String, required: true },

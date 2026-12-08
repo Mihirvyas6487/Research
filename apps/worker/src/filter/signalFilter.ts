@@ -8,6 +8,7 @@ export interface FilterSettingsInput {
 }
 
 export interface FilterItemInput {
+  source?: string;
   title: string;
   body: string;
   topComments: TopComment[];
@@ -97,8 +98,11 @@ export function evaluateSignal(
   const patternScore = hasQuestionOrComplaint ? 1.0 : 0;
 
   const signalScore = Number((phraseScore + engagementScore + patternScore).toFixed(2));
+  const isPreFilteredComplaint = item.source === 'cfpb' || item.source === 'appstore';
   const status =
-    signalScore >= settings.signalScoreMin ? 'queued_for_extraction' : 'filtered_out';
+    isPreFilteredComplaint || signalScore >= settings.signalScoreMin
+      ? 'queued_for_extraction'
+      : 'filtered_out';
 
   return {
     excluded: false,

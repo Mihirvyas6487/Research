@@ -21,6 +21,7 @@ export async function processFilterJob(
   const settingsDoc = await Settings.findOne({ singletonKey: 'global' }).lean();
   const result = evaluateSignal(
     {
+      source: item.source,
       title: item.title,
       body: item.body,
       topComments: item.topComments,

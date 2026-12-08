@@ -20,4 +20,10 @@ export interface TimeseriesPointDto {
   stackexchange: number;
   manual: number;
   googlesheets: number;
+  appstore?: number;
+  discourse?: number;
+  cfpb?: number;
+  youtube?: number;
+  bluesky?: number;
+  [source: string]: string | number | undefined;
 }

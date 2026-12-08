@@ -52,6 +52,8 @@ vi.mock('@painradar/db', () => ({
         lean: async () => [{ name: 'hn', enabled: true, lastStatus: 'ok' }],
       }),
     })),
+    countDocuments: vi.fn(async () => 9),
+    updateOne: vi.fn(async () => ({ upsertedCount: 0 })),
   },
   WatchTarget: {
     find: vi.fn(() => ({

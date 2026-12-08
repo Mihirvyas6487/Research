@@ -1,5 +1,10 @@
 import mongoose, { Document, Schema } from 'mongoose';
-import type { SourceName, WatchTargetType } from '@painradar/shared';
+import {
+  SourceNameSchema,
+  WatchTargetTypeSchema,
+  type SourceName,
+  type WatchTargetType,
+} from '@painradar/shared';
 
 export interface IWatchTarget extends Document {
   sourceName: SourceName;
@@ -17,12 +22,12 @@ const WatchTargetSchema = new Schema<IWatchTarget>(
   {
     sourceName: {
       type: String,
-      enum: ['hn', 'stackexchange', 'manual', 'googlesheets'],
+      enum: [...SourceNameSchema.options],
       required: true,
     },
     type: {
       type: String,
-      enum: ['keyword', 'tag', 'site', 'sheet'],
+      enum: [...WatchTargetTypeSchema.options],
       required: true,
     },
     value: { type: String, required: true, trim: true },

@@ -2,7 +2,12 @@ import { AuditLog, Item, Source, WatchTarget } from '@painradar/db';
 import { SourceNameSchema, UpdateSourceSchema } from '@painradar/shared';
 import {
   StackExchangeConnector,
+  ensureDefaultAppStoreTargets,
+  ensureDefaultBlueskyTargets,
+  ensureDefaultCfpbTargets,
+  ensureDefaultDiscourseTargets,
   ensureDefaultStackExchangeTargets,
+  ensureDefaultYouTubeTargets,
   finishPipelineRun,
   startPipelineRun,
 } from '@painradar/worker';
@@ -30,11 +35,31 @@ function computeIdleReason(
 
 sourcesRouter.get('/', async (_req, res, next) => {
   try {
-    const seTargets = await WatchTarget.find({ sourceName: 'stackexchange' })
-      .sort({ createdAt: -1 })
-      .lean();
-    if (seTargets.length === 0) {
-      await ensureDefaultStackExchangeTargets().catch(() => undefined);
+    const existingCount = await Source.countDocuments();
+    if (existingCount < SourceNameSchema.options.length) {
+      for (const name of SourceNameSchema.options) {
+        const defaultEnabled =
+          name === 'youtube' ? Boolean(process.env.YOUTUBE_API_KEY?.trim()) : true;
+        await Source.updateOne(
+          { name },
+          { $setOnInsert: { name, enabled: defaultEnabled, lastStatus: 'idle' } },
+          { upsert: true },
+        ).catch(() => undefined);
+      }
+    }
+
+    for (const [srcName, ensureFn] of [
+      ['stackexchange', ensureDefaultStackExchangeTargets],
+      ['appstore', ensureDefaultAppStoreTargets],
+      ['discourse', ensureDefaultDiscourseTargets],
+      ['cfpb', ensureDefaultCfpbTargets],
+      ['youtube', ensureDefaultYouTubeTargets],
+      ['bluesky', ensureDefaultBlueskyTargets],
+    ] as const) {
+      const count = await WatchTarget.countDocuments({ sourceName: srcName });
+      if (count === 0) {
+        await ensureFn().catch(() => undefined);
+      }
     }
 
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);

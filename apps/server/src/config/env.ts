@@ -19,6 +19,7 @@ const EnvSchema = z.object({
   SEED_USER_2_EMAIL: z.string().email().optional().or(z.literal('')),
   SEED_USER_2_PASSWORD: z.string().optional(),
   STACKEXCHANGE_KEY: z.string().optional(),
+  YOUTUBE_API_KEY: z.string().optional(),
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().optional(),

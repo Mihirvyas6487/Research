@@ -160,16 +160,7 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
       { $sort: { '_id.date': 1 } },
     ]);
 
-    const byDate = new Map<
-      string,
-      {
-        date: string;
-        hn: number;
-        stackexchange: number;
-        manual: number;
-        googlesheets: number;
-      }
-    >();
+    const byDate = new Map<string, Record<string, string | number>>();
 
     for (const row of rows) {
       const date = row._id.date;
@@ -179,11 +170,14 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
         stackexchange: 0,
         manual: 0,
         googlesheets: 0,
+        appstore: 0,
+        discourse: 0,
+        cfpb: 0,
+        youtube: 0,
+        bluesky: 0,
       };
-      const src = row._id.source as 'hn' | 'stackexchange' | 'manual' | 'googlesheets';
-      if (src in entry) {
-        entry[src] = row.count;
-      }
+      const src = row._id.source;
+      entry[src] = row.count;
       byDate.set(date, entry);
     }
 
@@ -234,8 +228,9 @@ async function computeYieldWindow(days: number) {
 
   for (const item of items) {
     const sourceKey =
-      item.source === 'stackexchange' && item.communityLabel
-        ? `stackexchange:${item.communityLabel}`
+      (item.source === 'stackexchange' || item.source === 'discourse' || item.source === 'appstore') &&
+      item.communityLabel
+        ? `${item.source}:${item.communityLabel}`
         : item.source;
     const b = buckets.get(sourceKey) ?? {
       itemsCollected: 0,

@@ -65,12 +65,47 @@ export {
   DEFAULT_STACKEXCHANGE_TARGETS,
   ensureDefaultStackExchangeTargets,
 } from './connectors/stackexchange.js';
+export {
+  AppStoreConnector,
+  DEFAULT_APPSTORE_TARGETS,
+  ensureDefaultAppStoreTargets,
+  parseAppStoreTarget,
+} from './connectors/appstore.js';
+export {
+  DiscourseConnector,
+  DEFAULT_DISCOURSE_TARGETS,
+  ensureDefaultDiscourseTargets,
+  normalizeDiscourseEndpoint,
+  parseRssFeedItems,
+} from './connectors/discourse.js';
+export {
+  CfpbConnector,
+  DEFAULT_CFPB_TARGETS,
+  ensureDefaultCfpbTargets,
+  parseCfpbTarget,
+} from './connectors/cfpb.js';
+export {
+  YouTubeConnector,
+  DEFAULT_YOUTUBE_TARGETS,
+  ensureDefaultYouTubeTargets,
+} from './connectors/youtube.js';
+export {
+  BlueskyConnector,
+  DEFAULT_BLUESKY_TARGETS,
+  ensureDefaultBlueskyTargets,
+  atUriToBskyUrl,
+} from './connectors/bluesky.js';
+import { AppStoreConnector, ensureDefaultAppStoreTargets } from './connectors/appstore.js';
+import { BlueskyConnector, ensureDefaultBlueskyTargets } from './connectors/bluesky.js';
+import { CfpbConnector, ensureDefaultCfpbTargets } from './connectors/cfpb.js';
+import { DiscourseConnector, ensureDefaultDiscourseTargets } from './connectors/discourse.js';
 import { GoogleSheetsConnector } from './connectors/googlesheets.js';
 import { HackerNewsConnector } from './connectors/hn.js';
 import {
   StackExchangeConnector,
   ensureDefaultStackExchangeTargets,
 } from './connectors/stackexchange.js';
+import { YouTubeConnector, ensureDefaultYouTubeTargets } from './connectors/youtube.js';
 import type { Connector } from './connectors/types.js';
 import { processBrainJob, type BrainJobPayload } from './jobs/brainJob.js';
 import { processClusterJob } from './jobs/clusterJob.js';
@@ -120,15 +155,32 @@ export async function startWorker(options?: {
   const brainQueue = new Queue('brain', { connection: redis });
   const gateway = new GeminiGateway({ redis, extractQueue });
   await gateway.syncQueuePauseState();
-  await ensureDefaultStackExchangeTargets();
+  await Promise.all([
+    ensureDefaultStackExchangeTargets(),
+    ensureDefaultAppStoreTargets(),
+    ensureDefaultDiscourseTargets(),
+    ensureDefaultCfpbTargets(),
+    ensureDefaultYouTubeTargets(),
+    ensureDefaultBlueskyTargets(),
+  ]);
 
   const connectors = new Map<string, Connector>();
   const hnConnector = new HackerNewsConnector({ redis });
   const seConnector = new StackExchangeConnector();
   const sheetsConnector = new GoogleSheetsConnector();
+  const appStoreConnector = new AppStoreConnector({ redis });
+  const discourseConnector = new DiscourseConnector({ redis });
+  const cfpbConnector = new CfpbConnector({ redis });
+  const youtubeConnector = new YouTubeConnector({ redis });
+  const blueskyConnector = new BlueskyConnector({ redis });
   connectors.set(hnConnector.name, hnConnector);
   connectors.set(seConnector.name, seConnector);
   connectors.set(sheetsConnector.name, sheetsConnector);
+  connectors.set(appStoreConnector.name, appStoreConnector);
+  connectors.set(discourseConnector.name, discourseConnector);
+  connectors.set(cfpbConnector.name, cfpbConnector);
+  connectors.set(youtubeConnector.name, youtubeConnector);
+  connectors.set(blueskyConnector.name, blueskyConnector);
 
   const fetchWorker = new Worker<FetchJobPayload>(
     'fetch',

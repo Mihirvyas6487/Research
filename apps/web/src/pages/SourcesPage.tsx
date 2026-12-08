@@ -18,10 +18,42 @@ interface JobRunDto {
   error: string | null;
 }
 
+type ConfigurableSourceName =
+  | 'hn'
+  | 'stackexchange'
+  | 'googlesheets'
+  | 'appstore'
+  | 'discourse'
+  | 'cfpb'
+  | 'youtube'
+  | 'bluesky';
+
+const DEFAULT_TYPE_BY_SOURCE: Record<ConfigurableSourceName, WatchTargetType> = {
+  hn: 'keyword',
+  stackexchange: 'site',
+  googlesheets: 'sheet',
+  appstore: 'app',
+  discourse: 'forum',
+  cfpb: 'filter',
+  youtube: 'keyword',
+  bluesky: 'keyword',
+};
+
+const TARGET_PLACEHOLDER_BY_SOURCE: Record<ConfigurableSourceName, string> = {
+  hn: 'is there a tool',
+  stackexchange: 'workplace or stackoverflow:saas',
+  googlesheets: 'https://docs.google.com/spreadsheets/d/...',
+  appstore: 'us:584606479 (country:appId)',
+  discourse: 'https://community.shopify.com/latest.json or rss:https://...',
+  cfpb: 'product=Debt collection or search=hidden fee',
+  youtube: 'keyword or channel ID (UC...)',
+  bluesky: 'why is there no app',
+};
+
 export function SourcesPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [sourceName, setSourceName] = useState<'hn' | 'stackexchange' | 'googlesheets'>('hn');
+  const [sourceName, setSourceName] = useState<ConfigurableSourceName>('hn');
   const [type, setType] = useState<WatchTargetType>('keyword');
   const [value, setValue] = useState('');
   const [frequencyMinutes, setFrequencyMinutes] = useState(360);
@@ -252,21 +284,20 @@ export function SourcesPage() {
             <select
               value={sourceName}
               onChange={(e) => {
-                const next = e.target.value as 'hn' | 'stackexchange' | 'googlesheets';
+                const next = e.target.value as ConfigurableSourceName;
                 setSourceName(next);
-                setType(
-                  next === 'stackexchange'
-                    ? 'site'
-                    : next === 'googlesheets'
-                      ? 'sheet'
-                      : 'keyword',
-                );
+                setType(DEFAULT_TYPE_BY_SOURCE[next]);
               }}
               className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             >
               <option value="hn">Hacker News</option>
               <option value="stackexchange">Stack Exchange</option>
               <option value="googlesheets">Google Sheets</option>
+              <option value="appstore">Apple App Store</option>
+              <option value="discourse">Discourse / Forum RSS</option>
+              <option value="cfpb">CFPB Complaints</option>
+              <option value="youtube">YouTube Comments</option>
+              <option value="bluesky">Bluesky</option>
             </select>
           </div>
           <div>
@@ -280,6 +311,10 @@ export function SourcesPage() {
               <option value="tag">HN Tag</option>
               <option value="site">SE Site (:tags)</option>
               <option value="sheet">Google Sheet URL</option>
+              <option value="app">App Store (country:id)</option>
+              <option value="forum">Forum (.json / rss:)</option>
+              <option value="filter">CFPB Filter</option>
+              <option value="channel">YouTube Channel/Playlist</option>
             </select>
           </div>
           <div className="flex-1 min-w-[200px]">
@@ -289,13 +324,7 @@ export function SourcesPage() {
             <input
               type="text"
               required
-              placeholder={
-                sourceName === 'stackexchange'
-                  ? 'workplace or stackoverflow:saas'
-                  : sourceName === 'googlesheets'
-                    ? 'https://docs.google.com/spreadsheets/d/...'
-                    : 'is there a tool'
-              }
+              placeholder={TARGET_PLACEHOLDER_BY_SOURCE[sourceName]}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"

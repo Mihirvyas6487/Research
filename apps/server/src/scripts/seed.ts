@@ -49,13 +49,27 @@ export async function seedDatabase(): Promise<void> {
   );
   logger.info('Ensured singleton settings document');
 
-  for (const name of ['hn', 'stackexchange', 'googlesheets', 'manual'] as const) {
+  for (const name of [
+    'hn',
+    'stackexchange',
+    'googlesheets',
+    'manual',
+    'appstore',
+    'discourse',
+    'cfpb',
+    'bluesky',
+  ] as const) {
     await Source.updateOne(
       { name },
       { $setOnInsert: { name, enabled: true, lastStatus: 'idle' } },
       { upsert: true },
     );
   }
+  await Source.updateOne(
+    { name: 'youtube' },
+    { $setOnInsert: { name: 'youtube', enabled: Boolean(process.env.YOUTUBE_API_KEY?.trim()), lastStatus: 'idle' } },
+    { upsert: true },
+  );
   await Source.deleteOne({ name: 'reddit' });
 
   const defaultHnTargets = [

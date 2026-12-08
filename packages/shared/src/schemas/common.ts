@@ -23,5 +23,10 @@ export const SourceNameSchema = z.enum([
   'stackexchange',
   'manual',
   'googlesheets',
+  'appstore',
+  'discourse',
+  'cfpb',
+  'youtube',
+  'bluesky',
 ]);
 export type SourceName = z.infer<typeof SourceNameSchema>;
