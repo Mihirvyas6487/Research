@@ -6,7 +6,6 @@ export const WatchTargetTypeSchema = z.enum([
   'tag',
   'site',
   'sheet',
-  'app',
   'forum',
   'filter',
   'channel',

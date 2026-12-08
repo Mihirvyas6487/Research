@@ -185,7 +185,6 @@ export function DashboardPage() {
                 {[
                   { key: 'hn', name: 'Hacker News', color: '#6366f1' },
                   { key: 'stackexchange', name: 'Stack Exchange', color: '#0ea5e9' },
-                  { key: 'appstore', name: 'Apple App Store', color: '#ec4899' },
                   { key: 'discourse', name: 'Discourse / Forums', color: '#8b5cf6' },
                   { key: 'cfpb', name: 'CFPB Complaints', color: '#ef4444' },
                   { key: 'youtube', name: 'YouTube', color: '#f43f5e' },

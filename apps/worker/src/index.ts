@@ -66,12 +66,6 @@ export {
   ensureDefaultStackExchangeTargets,
 } from './connectors/stackexchange.js';
 export {
-  AppStoreConnector,
-  DEFAULT_APPSTORE_TARGETS,
-  ensureDefaultAppStoreTargets,
-  parseAppStoreTarget,
-} from './connectors/appstore.js';
-export {
   DiscourseConnector,
   DEFAULT_DISCOURSE_TARGETS,
   ensureDefaultDiscourseTargets,
@@ -95,7 +89,6 @@ export {
   ensureDefaultBlueskyTargets,
   atUriToBskyUrl,
 } from './connectors/bluesky.js';
-import { AppStoreConnector, ensureDefaultAppStoreTargets } from './connectors/appstore.js';
 import { BlueskyConnector, ensureDefaultBlueskyTargets } from './connectors/bluesky.js';
 import { CfpbConnector, ensureDefaultCfpbTargets } from './connectors/cfpb.js';
 import { DiscourseConnector, ensureDefaultDiscourseTargets } from './connectors/discourse.js';
@@ -157,7 +150,6 @@ export async function startWorker(options?: {
   await gateway.syncQueuePauseState();
   await Promise.all([
     ensureDefaultStackExchangeTargets(),
-    ensureDefaultAppStoreTargets(),
     ensureDefaultDiscourseTargets(),
     ensureDefaultCfpbTargets(),
     ensureDefaultYouTubeTargets(),
@@ -168,7 +160,6 @@ export async function startWorker(options?: {
   const hnConnector = new HackerNewsConnector({ redis });
   const seConnector = new StackExchangeConnector();
   const sheetsConnector = new GoogleSheetsConnector();
-  const appStoreConnector = new AppStoreConnector({ redis });
   const discourseConnector = new DiscourseConnector({ redis });
   const cfpbConnector = new CfpbConnector({ redis });
   const youtubeConnector = new YouTubeConnector({ redis });
@@ -176,7 +167,6 @@ export async function startWorker(options?: {
   connectors.set(hnConnector.name, hnConnector);
   connectors.set(seConnector.name, seConnector);
   connectors.set(sheetsConnector.name, sheetsConnector);
-  connectors.set(appStoreConnector.name, appStoreConnector);
   connectors.set(discourseConnector.name, discourseConnector);
   connectors.set(cfpbConnector.name, cfpbConnector);
   connectors.set(youtubeConnector.name, youtubeConnector);

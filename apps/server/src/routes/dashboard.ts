@@ -170,7 +170,6 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
         stackexchange: 0,
         manual: 0,
         googlesheets: 0,
-        appstore: 0,
         discourse: 0,
         cfpb: 0,
         youtube: 0,
@@ -228,7 +227,7 @@ async function computeYieldWindow(days: number) {
 
   for (const item of items) {
     const sourceKey =
-      (item.source === 'stackexchange' || item.source === 'discourse' || item.source === 'appstore') &&
+      (item.source === 'stackexchange' || item.source === 'discourse') &&
       item.communityLabel
         ? `${item.source}:${item.communityLabel}`
         : item.source;

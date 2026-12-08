@@ -98,7 +98,7 @@ export function evaluateSignal(
   const patternScore = hasQuestionOrComplaint ? 1.0 : 0;
 
   const signalScore = Number((phraseScore + engagementScore + patternScore).toFixed(2));
-  const isPreFilteredComplaint = item.source === 'cfpb' || item.source === 'appstore';
+  const isPreFilteredComplaint = item.source === 'cfpb';
   const status =
     isPreFilteredComplaint || signalScore >= settings.signalScoreMin
       ? 'queued_for_extraction'

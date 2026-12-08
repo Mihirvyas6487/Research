@@ -52,8 +52,9 @@ vi.mock('@painradar/db', () => ({
         lean: async () => [{ name: 'hn', enabled: true, lastStatus: 'ok' }],
       }),
     })),
-    countDocuments: vi.fn(async () => 9),
+    countDocuments: vi.fn(async () => 8),
     updateOne: vi.fn(async () => ({ upsertedCount: 0 })),
+    deleteOne: vi.fn(async () => ({ deletedCount: 0 })),
   },
   WatchTarget: {
     find: vi.fn(() => ({
@@ -73,6 +74,7 @@ vi.mock('@painradar/db', () => ({
     })),
     countDocuments: vi.fn(async () => 1),
     updateOne: vi.fn(async () => ({ upsertedCount: 1 })),
+    deleteMany: vi.fn(async () => ({ deletedCount: 0 })),
   },
   Item: {
     find: vi.fn(() => ({
@@ -91,6 +93,7 @@ vi.mock('@painradar/db', () => ({
     create: vi.fn(async (doc: Record<string, unknown>) => ({ _id: '507f1f77bcf86cd799439044', ...doc })),
     countDocuments: vi.fn(async () => 1),
     aggregate: vi.fn(async () => [{ _id: 'hn', count: 1 }]),
+    deleteMany: vi.fn(async () => ({ deletedCount: 0 })),
   },
   JobRun: {
     find: vi.fn(() => ({

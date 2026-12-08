@@ -22,7 +22,6 @@ type ConfigurableSourceName =
   | 'hn'
   | 'stackexchange'
   | 'googlesheets'
-  | 'appstore'
   | 'discourse'
   | 'cfpb'
   | 'youtube'
@@ -32,7 +31,6 @@ const DEFAULT_TYPE_BY_SOURCE: Record<ConfigurableSourceName, WatchTargetType> = 
   hn: 'keyword',
   stackexchange: 'site',
   googlesheets: 'sheet',
-  appstore: 'app',
   discourse: 'forum',
   cfpb: 'filter',
   youtube: 'keyword',
@@ -43,7 +41,6 @@ const TARGET_PLACEHOLDER_BY_SOURCE: Record<ConfigurableSourceName, string> = {
   hn: 'is there a tool',
   stackexchange: 'workplace or stackoverflow:saas',
   googlesheets: 'https://docs.google.com/spreadsheets/d/...',
-  appstore: 'us:584606479 (country:appId)',
   discourse: 'https://community.shopify.com/latest.json or rss:https://...',
   cfpb: 'product=Debt collection or search=hidden fee',
   youtube: 'keyword or channel ID (UC...)',
@@ -293,7 +290,6 @@ export function SourcesPage() {
               <option value="hn">Hacker News</option>
               <option value="stackexchange">Stack Exchange</option>
               <option value="googlesheets">Google Sheets</option>
-              <option value="appstore">Apple App Store</option>
               <option value="discourse">Discourse / Forum RSS</option>
               <option value="cfpb">CFPB Complaints</option>
               <option value="youtube">YouTube Comments</option>
@@ -311,7 +307,6 @@ export function SourcesPage() {
               <option value="tag">HN Tag</option>
               <option value="site">SE Site (:tags)</option>
               <option value="sheet">Google Sheet URL</option>
-              <option value="app">App Store (country:id)</option>
               <option value="forum">Forum (.json / rss:)</option>
               <option value="filter">CFPB Filter</option>
               <option value="channel">YouTube Channel/Playlist</option>

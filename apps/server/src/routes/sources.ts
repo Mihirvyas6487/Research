@@ -2,7 +2,6 @@ import { AuditLog, Item, Source, WatchTarget } from '@painradar/db';
 import { SourceNameSchema, UpdateSourceSchema } from '@painradar/shared';
 import {
   StackExchangeConnector,
-  ensureDefaultAppStoreTargets,
   ensureDefaultBlueskyTargets,
   ensureDefaultCfpbTargets,
   ensureDefaultDiscourseTargets,
@@ -35,6 +34,12 @@ function computeIdleReason(
 
 sourcesRouter.get('/', async (_req, res, next) => {
   try {
+    await Promise.all([
+      Source.deleteOne({ name: 'appstore' }),
+      WatchTarget.deleteMany({ sourceName: 'appstore' }),
+      Item.deleteMany({ source: 'appstore' }),
+    ]).catch(() => undefined);
+
     const existingCount = await Source.countDocuments();
     if (existingCount < SourceNameSchema.options.length) {
       for (const name of SourceNameSchema.options) {
@@ -50,7 +55,6 @@ sourcesRouter.get('/', async (_req, res, next) => {
 
     for (const [srcName, ensureFn] of [
       ['stackexchange', ensureDefaultStackExchangeTargets],
-      ['appstore', ensureDefaultAppStoreTargets],
       ['discourse', ensureDefaultDiscourseTargets],
       ['cfpb', ensureDefaultCfpbTargets],
       ['youtube', ensureDefaultYouTubeTargets],

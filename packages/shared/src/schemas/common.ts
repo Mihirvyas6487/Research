@@ -23,7 +23,6 @@ export const SourceNameSchema = z.enum([
   'stackexchange',
   'manual',
   'googlesheets',
-  'appstore',
   'discourse',
   'cfpb',
   'youtube',

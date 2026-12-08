@@ -54,7 +54,6 @@ export async function seedDatabase(): Promise<void> {
     'stackexchange',
     'googlesheets',
     'manual',
-    'appstore',
     'discourse',
     'cfpb',
     'bluesky',
@@ -71,6 +70,8 @@ export async function seedDatabase(): Promise<void> {
     { upsert: true },
   );
   await Source.deleteOne({ name: 'reddit' });
+  await Source.deleteOne({ name: 'appstore' });
+  await WatchTarget.deleteMany({ sourceName: 'appstore' });
 
   const defaultHnTargets = [
     { sourceName: 'hn', type: 'tag', value: 'ask_hn' },
