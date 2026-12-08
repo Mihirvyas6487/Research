@@ -1,10 +1,21 @@
 import { AuditLog, Item, Source } from '@painradar/db';
 import { SourceNameSchema } from '@painradar/shared';
 import { Router, type Router as ExpressRouter } from 'express';
+import { z } from 'zod';
+import { getEnv } from '../config/env.js';
+import { getRedis } from '../config/redis.js';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { validateBody } from '../middleware/validate.js';
+import { resetPipelineData } from '../services/resetService.js';
 
 export const adminRouter: ExpressRouter = Router();
 adminRouter.use(requireAuth);
+
+const ResetPipelineSchema = z.object({
+  confirmText: z.literal('RESET', {
+    errorMap: () => ({ message: 'Type RESET to confirm pipeline data erasure' }),
+  }),
+});
 
 adminRouter.delete('/data/source/:name', async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -27,3 +38,20 @@ adminRouter.delete('/data/source/:name', async (req: AuthenticatedRequest, res, 
     next(err);
   }
 });
+
+adminRouter.post(
+  '/data/reset',
+  validateBody(ResetPipelineSchema),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const redis = getRedis(getEnv().REDIS_URL);
+      const summary = await resetPipelineData({
+        redis,
+        userId: req.user?.id,
+      });
+      res.json({ ok: true, ...summary });
+    } catch (err) {
+      next(err);
+    }
+  },
+);

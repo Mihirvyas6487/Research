@@ -16,6 +16,7 @@
     "compare:comment-labels": "tsx src/scripts/compareCommentLabels.ts",
     "backup": "tsx src/scripts/backupData.ts",
     "restore": "tsx src/scripts/restoreData.ts",
+    "reset": "tsx src/scripts/resetData.ts",
     "test": "vitest run"
   },
   "dependencies": {

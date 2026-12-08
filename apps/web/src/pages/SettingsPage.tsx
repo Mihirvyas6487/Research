@@ -113,6 +113,8 @@ export function SettingsPage() {
   const [totpCode, setTotpCode] = useState('');
   const [totpMsg, setTotpMsg] = useState<string | null>(null);
   const [exportingBackup, setExportingBackup] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetSummary, setResetSummary] = useState<string | null>(null);
   const [recipientEmail, setRecipientEmail] = useState('');
   const [emailDailyCap, setEmailDailyCap] = useState(10);
   const [bundleWindowMinutes, setBundleWindowMinutes] = useState(15);
@@ -132,6 +134,27 @@ export function SettingsPage() {
       apiFetch<{ ok: boolean; recipient: string }>('/notifications/test-email', { method: 'POST' }),
     onSuccess: (res) => toast.success(`Test email sent to ${res.recipient}`),
     onError: (err: Error) => toast.error(err.message || 'Failed to send test email'),
+  });
+
+  const resetPipelineMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ ok: boolean; deleted: Record<string, number>; clearedQueues: number }>(
+        '/data/reset',
+        {
+          method: 'POST',
+          body: JSON.stringify({ confirmText: resetConfirmText.trim() }),
+        },
+      ),
+    onSuccess: (res) => {
+      setResetConfirmText('');
+      const total = Object.values(res.deleted).reduce((a, b) => a + b, 0);
+      setResetSummary(
+        `Pipeline reset complete: deleted ${total} records (items=${res.deleted.items}, painRecords=${res.deleted.painRecords}, clusters=${res.deleted.clusters}, briefs=${res.deleted.briefs}) and cleared ${res.clearedQueues} queue(s). Kill Log & Problem Log preserved.`,
+      );
+      void queryClient.invalidateQueries();
+      toast.success('All pipeline data erased (Kill Log & Problem Log preserved)');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to reset pipeline data'),
   });
 
   const subsQuery = useQuery({
@@ -1353,6 +1376,44 @@ export function SettingsPage() {
           </button>
         </div>
         {deleteResult && <div className="text-xs text-red-600">{deleteResult}</div>}
+
+        <div className="pt-4 border-t border-red-200 dark:border-red-900/60 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-red-700 dark:text-red-300">
+              Reset Pipeline Data (Fresh Start)
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+              Erases all collected items, pain records, extraction traces, clusters, Brain briefs &amp;
+              evidence plans, job/pipeline runs, and notifications, and drains queued worker jobs.{' '}
+              <strong>Preserves:</strong> User accounts, Settings, Sources &amp; Watch Targets, Kill
+              Log, and Problem Log. Export a backup above first if you want a snapshot.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="text"
+              aria-label="Type RESET to confirm"
+              placeholder="Type RESET to confirm"
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              className="min-h-[40px] w-48 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              disabled={resetConfirmText.trim() !== 'RESET' || resetPipelineMutation.isPending}
+              onClick={() => resetPipelineMutation.mutate()}
+              className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg bg-red-600 hover:bg-red-700 text-white px-4 py-2 text-xs font-medium disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              {resetPipelineMutation.isPending ? 'Resetting...' : 'Reset all data'}
+            </button>
+          </div>
+          {resetSummary && (
+            <div className="rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-xs text-emerald-800 dark:text-emerald-200">
+              {resetSummary}
+            </div>
+          )}
+        </div>
       </section>
     </div>
   );
