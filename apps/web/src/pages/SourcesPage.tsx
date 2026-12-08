@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SourceDto, WatchTargetDto, WatchTargetType } from '@painradar/shared';
-import { Play, Plus, Trash2 } from 'lucide-react';
+import { Pause, Play, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { ErrorBanner, LoadingSkeleton, UpdatedAgo } from '../components/QueryFeedback';
 import { useToast } from '../components/Toast';
@@ -158,6 +158,21 @@ export function SourcesPage() {
     onError: (err: Error) => toast.error(err.message || 'Failed to run connector'),
   });
 
+  const runAllSources = useMutation({
+    mutationFn: () =>
+      apiFetch<{ queuedSources: number; queuedTargets: number }>('/sources/run-all', {
+        method: 'POST',
+      }),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['sources'] });
+      toast.success(
+        `Queued ${data.queuedTargets} target(s) across ${data.queuedSources} source(s)`,
+      );
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to run all sources'),
+  });
+
   const latestJobByTarget = new Map<string, JobRunDto>();
   for (const job of jobsQuery.data?.jobs ?? []) {
     if (job.targetId && !latestJobByTarget.has(job.targetId)) {
@@ -176,15 +191,26 @@ export function SourcesPage() {
             Configure read-only connectors, watch queries, and trigger manual fetches.
           </p>
         </div>
-        <UpdatedAgo
-          dataUpdatedAt={sourcesQuery.dataUpdatedAt}
-          isFetching={sourcesQuery.isFetching || jobsQuery.isFetching}
-          onRefresh={() => {
-            void sourcesQuery.refetch();
-            void targetsQuery.refetch();
-            void jobsQuery.refetch();
-          }}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <UpdatedAgo
+            dataUpdatedAt={sourcesQuery.dataUpdatedAt}
+            isFetching={sourcesQuery.isFetching || jobsQuery.isFetching}
+            onRefresh={() => {
+              void sourcesQuery.refetch();
+              void targetsQuery.refetch();
+              void jobsQuery.refetch();
+            }}
+          />
+          <button
+            type="button"
+            disabled={runAllSources.isPending}
+            onClick={() => runAllSources.mutate()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-medium transition-colors"
+          >
+            <Play className="w-3.5 h-3.5" />
+            {runAllSources.isPending ? 'Running all...' : 'Run All'}
+          </button>
+        </div>
       </header>
 
       {sourcesQuery.isLoading && <LoadingSkeleton label="Loading connectors..." />}
@@ -209,9 +235,7 @@ export function SourcesPage() {
               <span className="font-semibold uppercase text-sm text-slate-900 dark:text-slate-100">
                 {src.name}
               </span>
-              <button
-                type="button"
-                onClick={() => toggleSource.mutate({ name: src.name, enabled: !src.enabled })}
+              <span
                 className={`px-2.5 py-1 rounded-full text-xs font-medium ${
                   src.enabled
                     ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
@@ -219,7 +243,7 @@ export function SourcesPage() {
                 }`}
               >
                 {src.enabled ? 'Enabled' : 'Disabled'}
-              </button>
+              </span>
             </div>
             <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1">
               <div>Status: {src.lastStatus}</div>
@@ -247,7 +271,7 @@ export function SourcesPage() {
               </div>
               {src.lastError && <div className="text-red-600 dark:text-red-400">{src.lastError}</div>}
             </div>
-            <div className="pt-1">
+            <div className="pt-1 flex items-center gap-2">
               <button
                 type="button"
                 disabled={runSource.isPending || !src.enabled}
@@ -258,6 +282,14 @@ export function SourcesPage() {
                 {runSource.isPending && runSource.variables === src.name
                   ? 'Queuing...'
                   : 'Run now'}
+              </button>
+              <button
+                type="button"
+                disabled={toggleSource.isPending}
+                onClick={() => toggleSource.mutate({ name: src.name, enabled: !src.enabled })}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                {src.enabled ? 'Disable' : 'Enable'}
               </button>
             </div>
           </div>
@@ -362,76 +394,94 @@ export function SourcesPage() {
             <textarea
               rows={2}
               value={bulkLines}
-              onChange={(e) => setBulkLines(e.target.value)}
+              onChange={(e) => {
+                setBulkLines(e.target.value);
+                e.currentTarget.style.height = 'auto';
+                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+              }}
               placeholder="workplace&#10;startups&#10;money"
-              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
+              className="flex-1 overflow-hidden resize-none rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono"
             />
             <button
               type="submit"
-              disabled={bulkCreate.isPending}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+              disabled={bulkCreate.isPending || !bulkLines.trim()}
+              className="rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3.5 py-2 text-xs font-medium transition-colors shrink-0"
             >
-              Bulk Add
+              {bulkCreate.isPending ? 'Adding...' : 'Bulk Add'}
             </button>
           </div>
         </form>
       </section>
 
       {/* Targets Table */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500">
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Configured Watch Targets ({(targetsQuery.data?.targets ?? []).length})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Active queries, feeds, and channels synced on schedule or on demand.
+            </p>
+          </div>
+        </div>
+        <table className="w-full table-fixed text-left text-xs">
+          <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase text-slate-500">
             <tr>
-              <th className="px-4 py-3">Source</th>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Target</th>
-              <th className="px-4 py-3">Freq</th>
-              <th className="px-4 py-3">Latest Job</th>
-              <th className="px-4 py-3 text-right">Actions</th>
+              <th className="w-28 px-3 py-2.5">Source</th>
+              <th className="w-20 px-2 py-2.5">Type</th>
+              <th className="px-3 py-2.5">Target</th>
+              <th className="w-16 px-2 py-2.5">Freq</th>
+              <th className="w-40 px-2 py-2.5">Latest Job</th>
+              <th className="w-36 px-3 py-2.5 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {(targetsQuery.data?.targets ?? []).map((t) => {
               const latestJob = latestJobByTarget.get(t.id);
               return (
-                <tr key={t.id}>
-                  <td className="px-4 py-3 uppercase text-xs font-medium">{t.sourceName}</td>
-                  <td className="px-4 py-3 text-xs">{t.type}</td>
-                  <td className="px-4 py-3 font-medium">{t.value}</td>
-                  <td className="px-4 py-3 text-xs">{t.frequencyMinutes}m</td>
-                  <td className="px-4 py-3 text-xs">
+                <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <td className="px-3 py-2 uppercase font-medium truncate">{t.sourceName}</td>
+                  <td className="px-2 py-2 truncate text-slate-500">{t.type}</td>
+                  <td className="px-3 py-2 font-medium truncate" title={t.value}>
+                    {t.value}
+                  </td>
+                  <td className="px-2 py-2">{t.frequencyMinutes}m</td>
+                  <td className="px-2 py-2 truncate text-slate-500">
                     {latestJob ? (
-                      <span>
-                        {latestJob.status} ({latestJob.stats.newCount} new /{' '}
-                        {latestJob.stats.fetched} fetched)
+                      <span title={`${latestJob.status} (${latestJob.stats.newCount} new / ${latestJob.stats.fetched} fetched)`}>
+                        {latestJob.status} ({latestJob.stats.newCount}/{latestJob.stats.fetched})
                       </span>
                     ) : (
                       <span className="text-slate-400">—</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                  <td className="px-3 py-2 text-right space-x-1.5 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => runTarget.mutate(t.id)}
-                      className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <Play className="w-3 h-3" />
-                      Run now
+                      Run
                     </button>
                     <button
                       type="button"
+                      aria-label={t.enabled ? `Pause ${t.value}` : `Resume ${t.value}`}
+                      title={t.enabled ? 'Pause target' : 'Resume target'}
                       onClick={() => toggleTarget.mutate({ id: t.id, enabled: !t.enabled })}
-                      className="rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs"
+                      className="inline-flex items-center justify-center rounded border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/30 p-1 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50"
                     >
-                      {t.enabled ? 'Pause' : 'Resume'}
+                      {t.enabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     </button>
                     <button
                       type="button"
                       aria-label={`Delete ${t.value}`}
+                      title="Delete target"
                       onClick={() => deleteTarget.mutate(t.id)}
-                      className="p-1 text-red-600 hover:text-red-700"
+                      className="inline-flex items-center justify-center p-1 text-red-600 hover:text-red-700"
                     >
-                      <Trash2 className="w-4 h-4 inline" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </td>
                 </tr>

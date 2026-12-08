@@ -15,6 +15,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ExternalLink } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { ErrorBanner, LoadingSkeleton, UpdatedAgo } from '../components/QueryFeedback';
 
@@ -31,8 +32,30 @@ interface FeedItemDto {
   createdAt: string;
 }
 
+interface TopClusterDto {
+  id: string;
+  title: string;
+  summary?: string;
+  score: number;
+  distinctItems?: number;
+  distinctSources?: number;
+  memberCount?: number;
+  avgPain?: number;
+  willingnessToPay?: number;
+  eligibility?: 'eligible' | 'insufficient_evidence' | null;
+  lastSeen?: string | null;
+}
+
+type TimeseriesRange = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
+
 export function DashboardPage() {
   const [yieldWindow, setYieldWindow] = useState<'7d' | '30d'>('7d');
+  const [tsRange, setTsRange] = useState<TimeseriesRange>('week');
+  const [customStart, setCustomStart] = useState(() => {
+    const d = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customEnd, setCustomEnd] = useState(() => new Date().toISOString().slice(0, 10));
 
   const summaryQuery = useQuery({
     queryKey: ['dashboard-summary'],
@@ -41,8 +64,17 @@ export function DashboardPage() {
   });
 
   const timeseriesQuery = useQuery({
-    queryKey: ['dashboard-timeseries'],
-    queryFn: () => apiFetch<{ series: TimeseriesPointDto[] }>('/dashboard/timeseries?days=7'),
+    queryKey: ['dashboard-timeseries', tsRange, customStart, customEnd],
+    queryFn: () => {
+      const params = new URLSearchParams({ range: tsRange });
+      if (tsRange === 'custom') {
+        if (customStart) params.set('startDate', customStart);
+        if (customEnd) params.set('endDate', customEnd);
+      }
+      return apiFetch<{ series: TimeseriesPointDto[]; granularity?: string }>(
+        `/dashboard/timeseries?${params.toString()}`,
+      );
+    },
     refetchInterval: 60_000,
   });
 
@@ -54,10 +86,7 @@ export function DashboardPage() {
 
   const topClustersQuery = useQuery({
     queryKey: ['dashboard-top-clusters'],
-    queryFn: () =>
-      apiFetch<{ clusters: Array<{ id: string; title: string; score: number }> }>(
-        '/dashboard/top-clusters',
-      ),
+    queryFn: () => apiFetch<{ clusters: TopClusterDto[] }>('/dashboard/top-clusters'),
     refetchInterval: 60_000,
   });
 
@@ -159,9 +188,43 @@ export function DashboardPage() {
       {/* Charts */}
       <div className="space-y-6">
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4">
-            Items Collected per Day by Source
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Items Collected by Source
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Timeseries range"
+                value={tsRange}
+                onChange={(e) => setTsRange(e.target.value as TimeseriesRange)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="today">Today (Hourly)</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="quarter">This Quarter</option>
+                <option value="year">This Year</option>
+                <option value="custom">Custom Range</option>
+              </select>
+              {tsRange === 'custom' && (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <input
+                    type="date"
+                    value={customStart}
+                    onChange={(e) => setCustomStart(e.target.value)}
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                  />
+                  <span className="text-slate-400">to</span>
+                  <input
+                    type="date"
+                    value={customEnd}
+                    onChange={(e) => setCustomEnd(e.target.value)}
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
           <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={timeseriesQuery.data?.series ?? []}>
@@ -170,6 +233,13 @@ export function DashboardPage() {
                   dataKey="date"
                   tick={{ fill: 'var(--pr-axis-tick)', fontSize: 12 }}
                   stroke="var(--pr-axis-tick)"
+                  label={{
+                    value: timeseriesQuery.data?.granularity === 'hour' ? 'Time (UTC)' : 'Time',
+                    position: 'insideBottomRight',
+                    offset: -4,
+                    fill: 'var(--pr-axis-tick)',
+                    fontSize: 11,
+                  }}
                 />
                 <YAxis
                   tick={{ fill: 'var(--pr-axis-tick)', fontSize: 12 }}
@@ -206,11 +276,19 @@ export function DashboardPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4">
-            Top 10 Clusters by Score
-          </h2>
-          <div className="h-64 w-full">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Top 10 Clusters by Score
+            </h2>
+            <Link
+              to="/clusters"
+              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              View all clusters →
+            </Link>
+          </div>
+          <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={topClusterChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--pr-grid-stroke)" />
@@ -228,17 +306,67 @@ export function DashboardPage() {
                   stroke="var(--pr-axis-tick)"
                 />
                 <Tooltip
-                  contentStyle={tooltipContentStyle}
-                  labelStyle={tooltipLabelStyle}
-                  itemStyle={tooltipItemStyle}
-                  labelFormatter={(_label, payload) =>
-                    String(payload?.[0]?.payload?.title ?? _label ?? '')
-                  }
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const c = payload[0]?.payload as TopClusterDto | undefined;
+                    if (!c) return null;
+                    return (
+                      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-xs shadow-lg space-y-1 max-w-xs">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {c.title}
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-slate-600 dark:text-slate-300 pt-1">
+                          <span>Score:</span>
+                          <strong className="text-indigo-600 dark:text-indigo-400">
+                            {Number(c.score ?? 0).toFixed(2)}
+                          </strong>
+                          <span>Pain Records:</span>
+                          <strong>{c.memberCount ?? 0}</strong>
+                          <span>Distinct Posts:</span>
+                          <strong>{c.distinctItems ?? 0}</strong>
+                          <span>Sources:</span>
+                          <strong>{c.distinctSources ?? 0}</strong>
+                          <span>Avg Pain:</span>
+                          <strong>{c.avgPain ?? 0} / 5</strong>
+                          <span>WTP Signal:</span>
+                          <strong>{c.willingnessToPay ?? 0}</strong>
+                        </div>
+                      </div>
+                    );
+                  }}
                 />
                 <Bar dataKey="score" name="Cluster Score" fill="#6366f1" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
+          {topClusterChartData.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              {topClusterChartData.map((c, idx) => (
+                <Link
+                  key={c.id}
+                  to={`/clusters?q=${encodeURIComponent(c.title)}`}
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5 text-xs hover:border-indigo-400 dark:hover:border-indigo-600 transition-colors space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                      #{idx + 1} · {Number(c.score ?? 0).toFixed(2)}
+                    </span>
+                    {c.eligibility === 'eligible' && (
+                      <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 text-[10px] font-medium">
+                        Eligible
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-medium text-slate-900 dark:text-slate-100 line-clamp-1">
+                    {c.title}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {c.memberCount ?? 0} rec · {c.distinctItems ?? 0} posts · {c.distinctSources ?? 0} src · Pain {c.avgPain ?? 0}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
       </div>
 

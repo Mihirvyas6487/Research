@@ -22,10 +22,11 @@ export function ManualImportPage() {
   const [sourceLabel, setSourceLabel] = useState('');
   const [date, setDate] = useState('');
   const [text, setText] = useState('');
-  const [isPublic, setIsPublic] = useState(false);
+  const [isPublic, setIsPublic] = useState(true);
 
   // CSV state
   const [csvText, setCsvText] = useState('');
+  const [csvFileName, setCsvFileName] = useState<string | null>(null);
 
   // Google Sheets state
   const [sheetUrl, setSheetUrl] = useState('');
@@ -73,6 +74,7 @@ export function ManualImportPage() {
   const handleCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setCsvFileName(file.name);
     const content = await file.text();
     setCsvText(content);
   };
@@ -229,12 +231,33 @@ export function ManualImportPage() {
           <p className="text-xs text-slate-500">
             Expected columns: <code>title, text, url, source_label, date</code>
           </p>
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => void handleCsvFile(e)}
-            className="block text-sm"
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-indigo-600/10 text-indigo-600 dark:text-indigo-400">
+                <Upload className="w-4 h-4" />
+              </div>
+              <div className="text-xs">
+                <div className="font-medium text-slate-900 dark:text-slate-100">
+                  {csvFileName ? csvFileName : 'Upload a .csv file'}
+                </div>
+                <div className="text-slate-500 dark:text-slate-400">
+                  {csvFileName
+                    ? 'CSV loaded into editor below'
+                    : 'Or paste CSV rows directly into the box below'}
+                </div>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 text-xs font-medium cursor-pointer transition-colors">
+              <Upload className="w-3.5 h-3.5" />
+              {csvFileName ? 'Replace File' : 'Choose CSV File'}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => void handleCsvFile(e)}
+                className="sr-only"
+              />
+            </label>
+          </div>
           <textarea
             required
             rows={8}

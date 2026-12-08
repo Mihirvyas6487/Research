@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ExtractionTrace, Item, PainPoint, PainRecord } from '@painradar/db';
+import { AuditLog, ExtractionTrace, Item, PainPoint, PainRecord } from '@painradar/db';
 import {
   ItemsQuerySchema,
   ManualImportRequestSchema,
@@ -11,7 +11,7 @@ import { Router, type Router as ExpressRouter } from 'express';
 import mongoose from 'mongoose';
 import { getEnv } from '../config/env.js';
 import { getRedis } from '../config/redis.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { AppError } from '../utils/errors.js';
 
@@ -210,6 +210,41 @@ itemsRouter.post('/import', validateBody(ManualImportRequestSchema), async (req,
       createdCount,
       skippedCount,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+itemsRouter.post('/refilter', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const sourceRaw = typeof req.body?.source === 'string' ? req.body.source.trim() : '';
+    const filter: Record<string, unknown> = { status: 'filtered_out' };
+    if (sourceRaw) {
+      filter.source = sourceRaw;
+    }
+
+    const items = await Item.find(filter).select({ _id: 1 }).lean();
+    if (items.length === 0) {
+      res.status(202).json({ queued: 0, status: 'queued' });
+      return;
+    }
+
+    const connection = getRedis(getEnv().REDIS_URL);
+    const filterQueue = new Queue('filter', { connection });
+    const ts = Date.now();
+    for (const item of items) {
+      const id = String(item._id);
+      await filterQueue.add('filter-item', { itemId: id }, { jobId: `refilter-${id}-${ts}` });
+    }
+    await filterQueue.close();
+
+    await AuditLog.create({
+      event: 'items.refilter',
+      userId: req.user?.id,
+      metadata: { source: sourceRaw || 'all', queued: items.length },
+    });
+
+    res.status(202).json({ queued: items.length, status: 'queued' });
   } catch (err) {
     next(err);
   }

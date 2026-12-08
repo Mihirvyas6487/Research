@@ -100,6 +100,55 @@ sourcesRouter.get('/', async (_req, res, next) => {
   }
 });
 
+sourcesRouter.post('/run-all', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const enabledSources = await Source.find({ enabled: true }).select({ name: 1 }).lean();
+    const enabledNames = enabledSources.map((s) => s.name);
+    if (enabledNames.length === 0) {
+      res.status(202).json({ queuedSources: 0, queuedTargets: 0, status: 'queued' });
+      return;
+    }
+
+    const targets = await WatchTarget.find({
+      sourceName: { $in: enabledNames },
+      enabled: true,
+    }).lean();
+    if (targets.length === 0) {
+      res.status(202).json({ queuedSources: enabledNames.length, queuedTargets: 0, status: 'queued' });
+      return;
+    }
+
+    const connection = getRedis(getEnv().REDIS_URL);
+    const fetchQueue = new Queue('fetch', { connection });
+    const ts = Date.now();
+    const sourceSet = new Set<string>();
+    for (const t of targets) {
+      sourceSet.add(t.sourceName);
+      const targetId = String(t._id);
+      await fetchQueue.add(
+        'fetch-target',
+        { targetId },
+        { jobId: `manual-all-${targetId}-${ts}` },
+      );
+    }
+    await fetchQueue.close();
+
+    await AuditLog.create({
+      event: 'source.run_all',
+      userId: req.user?.id,
+      metadata: { queuedSources: sourceSet.size, queuedTargets: targets.length },
+    });
+
+    res.status(202).json({
+      queuedSources: sourceSet.size,
+      queuedTargets: targets.length,
+      status: 'queued',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 sourcesRouter.post('/:name/run', async (req: AuthenticatedRequest, res, next) => {
   try {
     const name = SourceNameSchema.parse(req.params.name);

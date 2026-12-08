@@ -51,6 +51,9 @@ vi.mock('@painradar/db', () => ({
       sort: () => ({
         lean: async () => [{ name: 'hn', enabled: true, lastStatus: 'ok' }],
       }),
+      select: () => ({
+        lean: async () => [{ name: 'hn' }],
+      }),
     })),
     countDocuments: vi.fn(async () => 8),
     updateOne: vi.fn(async () => ({ upsertedCount: 0 })),
@@ -71,6 +74,17 @@ vi.mock('@painradar/db', () => ({
           },
         ],
       }),
+      lean: async () => [
+        {
+          _id: '507f1f77bcf86cd799439033',
+          sourceName: 'hn',
+          type: 'tag',
+          value: 'ask_hn',
+          enabled: true,
+          frequencyMinutes: 360,
+          createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        },
+      ],
     })),
     countDocuments: vi.fn(async () => 1),
     updateOne: vi.fn(async () => ({ upsertedCount: 1 })),
@@ -436,5 +450,30 @@ describe('Module 2 API Routes', () => {
     const rulesRes = await request(app).get('/api/v1/alert-rules').set('Authorization', authHeader);
     expect(rulesRes.status).toBe(200);
     expect(rulesRes.body.rules.length).toBeGreaterThan(0);
+  });
+
+  it('queues filtered-out items for re-filtering', async () => {
+    const res = await request(app)
+      .post('/api/v1/items/refilter')
+      .set('Authorization', authHeader)
+      .send({ source: 'youtube' });
+    expect(res.status).toBe(202);
+    expect(res.body.queued).toBe(1);
+    expect(res.body.status).toBe('queued');
+  });
+
+  it('queues all enabled sources via run-all and supports timeseries ranges', async () => {
+    const runAllRes = await request(app)
+      .post('/api/v1/sources/run-all')
+      .set('Authorization', authHeader);
+    expect(runAllRes.status).toBe(202);
+    expect(runAllRes.body.queuedSources).toBe(1);
+    expect(runAllRes.body.queuedTargets).toBe(1);
+
+    const tsRes = await request(app)
+      .get('/api/v1/dashboard/timeseries?range=today')
+      .set('Authorization', authHeader);
+    expect(tsRes.status).toBe(200);
+    expect(tsRes.body.granularity).toBe('hour');
   });
 });

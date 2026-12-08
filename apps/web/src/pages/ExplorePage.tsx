@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, ExternalLink, Sparkles } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { Button } from '../components/Button';
-import { ErrorBanner, LoadingSkeleton } from '../components/QueryFeedback';
+import { ErrorBanner, LoadingSkeleton, UpdatedAgo } from '../components/QueryFeedback';
 import { useToast } from '../components/Toast';
 
 interface ItemsPageResponse {
@@ -34,7 +34,7 @@ export function ExplorePage() {
   const [searchParams] = useSearchParams();
   const [q, setQ] = useState(() => searchParams.get('q') ?? '');
   const [debouncedQ, setDebouncedQ] = useState(() => searchParams.get('q') ?? '');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState('extracted');
   const [source, setSource] = useState('');
   const [needsReview, setNeedsReview] = useState(false);
   const [failedOnly, setFailedOnly] = useState(false);
@@ -107,6 +107,25 @@ export function ExplorePage() {
     },
   });
 
+  const refilterMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ queued: number }>('/items/refilter', {
+        method: 'POST',
+        body: JSON.stringify(source ? { source } : {}),
+      }),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['items'] });
+      if (data.queued === 0) {
+        toast.success('No filtered-out items to re-filter');
+      } else {
+        toast.success(`Queued ${data.queued} filtered item(s) for re-filtering`);
+      }
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to queue re-filter');
+    },
+  });
+
   const itemsQuery = useInfiniteQuery({
     queryKey: ['items', debouncedQ, status, source, needsReview, failedOnly],
     initialPageParam: undefined as string | undefined,
@@ -127,13 +146,33 @@ export function ExplorePage() {
 
   return (
     <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-          Explore Collected Items
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Browse and filter collected discussions and their deterministic signal scores.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Explore Collected Items
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Browse and filter collected discussions and their deterministic signal scores.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <UpdatedAgo
+            dataUpdatedAt={itemsQuery.dataUpdatedAt}
+            isFetching={itemsQuery.isFetching}
+            onRefresh={() => void itemsQuery.refetch()}
+          />
+          <Button
+            variant="secondary"
+            disabled={refilterMutation.isPending}
+            onClick={() => refilterMutation.mutate()}
+          >
+            {refilterMutation.isPending
+              ? 'Re-filtering...'
+              : source
+                ? `Re-filter ${source.toUpperCase()} Filtered`
+                : 'Re-filter Filtered Items'}
+          </Button>
+        </div>
       </header>
 
       {itemsQuery.isLoading && <LoadingSkeleton label="Loading items..." />}
@@ -162,7 +201,12 @@ export function ExplorePage() {
           <option value="">All sources</option>
           <option value="hn">Hacker News</option>
           <option value="stackexchange">Stack Exchange</option>
+          <option value="discourse">Discourse / Forums</option>
+          <option value="cfpb">CFPB Complaints</option>
+          <option value="youtube">YouTube</option>
+          <option value="bluesky">Bluesky</option>
           <option value="googlesheets">Google Sheets</option>
+          <option value="manual">Manual</option>
           <option value="manual">Manual</option>
         </select>
         <select

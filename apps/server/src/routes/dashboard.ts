@@ -93,9 +93,15 @@ dashboardRouter.get('/top-clusters', async (_req, res, next) => {
       clusters: top.map((c) => ({
         id: String(c._id),
         title: c.title,
+        summary: c.summary,
         score: c.score,
         distinctItems: c.distinctItems,
         distinctSources: c.distinctSources,
+        memberCount: Array.isArray(c.memberIds) ? c.memberIds.length : 0,
+        avgPain: Number((c.avgPain ?? 0).toFixed(2)),
+        willingnessToPay: Number((c.scoreBreakdown?.willingnessToPay ?? 0).toFixed(2)),
+        eligibility: c.eligibility ?? null,
+        lastSeen: c.lastSeen ? c.lastSeen.toISOString() : null,
       })),
     });
   } catch (err) {
@@ -140,18 +146,59 @@ dashboardRouter.get('/feed', async (_req, res, next) => {
 
 dashboardRouter.get('/timeseries', async (req, res, next) => {
   try {
-    const days = Math.min(90, Math.max(1, Number(req.query.days) || 7));
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const now = new Date();
+    const range = typeof req.query.range === 'string' ? req.query.range : '';
+    let since: Date;
+    let until: Date = now;
+    let dateFormat = '%Y-%m-%d';
+    let granularity: 'hour' | 'day' | 'month' = 'day';
+
+    if (range === 'today') {
+      since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      dateFormat = '%H:00';
+      granularity = 'hour';
+    } else if (range === 'week') {
+      since = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    } else if (range === 'month') {
+      since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    } else if (range === 'quarter') {
+      since = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+    } else if (range === 'year') {
+      since = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+      dateFormat = '%Y-%m';
+      granularity = 'month';
+    } else if (range === 'custom') {
+      const startRaw = typeof req.query.startDate === 'string' ? new Date(req.query.startDate) : null;
+      const endRaw = typeof req.query.endDate === 'string' ? new Date(req.query.endDate) : null;
+      since =
+        startRaw && !Number.isNaN(startRaw.getTime())
+          ? startRaw
+          : new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      if (endRaw && !Number.isNaN(endRaw.getTime())) {
+        until = new Date(endRaw.getTime() + 24 * 60 * 60 * 1000 - 1);
+      }
+      const spanDays = (until.getTime() - since.getTime()) / (24 * 60 * 60 * 1000);
+      if (spanDays <= 2) {
+        dateFormat = '%H:00';
+        granularity = 'hour';
+      } else if (spanDays > 120) {
+        dateFormat = '%Y-%m';
+        granularity = 'month';
+      }
+    } else {
+      const days = Math.min(90, Math.max(1, Number(req.query.days) || 7));
+      since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+    }
 
     const rows = await Item.aggregate<{
       _id: { date: string; source: string };
       count: number;
     }>([
-      { $match: { createdAtSource: { $gte: since } } },
+      { $match: { createdAtSource: { $gte: since, $lte: until } } },
       {
         $group: {
           _id: {
-            date: { $dateToString: { format: '%Y-%m-%d', date: '$createdAtSource' } },
+            date: { $dateToString: { format: dateFormat, date: '$createdAtSource' } },
             source: '$source',
           },
           count: { $sum: 1 },
@@ -180,7 +227,7 @@ dashboardRouter.get('/timeseries', async (req, res, next) => {
       byDate.set(date, entry);
     }
 
-    res.json({ series: Array.from(byDate.values()) });
+    res.json({ series: Array.from(byDate.values()), granularity });
   } catch (err) {
     next(err);
   }
@@ -227,10 +274,13 @@ async function computeYieldWindow(days: number) {
 
   for (const item of items) {
     const sourceKey =
-      (item.source === 'stackexchange' || item.source === 'discourse') &&
-      item.communityLabel
-        ? `${item.source}:${item.communityLabel}`
-        : item.source;
+      item.source === 'stackexchange' && item.communityLabel
+        ? `stackexchange:${item.communityLabel}`
+        : item.source === 'discourse' && item.communityLabel
+          ? item.communityLabel.startsWith('discourse:') || item.communityLabel.startsWith('forum:')
+            ? item.communityLabel
+            : `discourse:${item.communityLabel}`
+          : item.source;
     const b = buckets.get(sourceKey) ?? {
       itemsCollected: 0,
       passedFilter: 0,

@@ -403,14 +403,13 @@ export function SettingsPage() {
   const usage = usageQuery.data;
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 w-full">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-          Settings & LLM Cost Controls
+          Settings & Pipeline Controls
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Configure signal filter thresholds, editable signal phrases, and mandatory daily LLM
-          budget caps.
+          Configure signal filter thresholds, prompt versions, scope filtering, and notifications.
         </p>
       </header>
 
@@ -422,29 +421,6 @@ export function SettingsPage() {
         />
       )}
 
-      {/* LLM Usage Summary */}
-      <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="text-xs text-slate-500">Spend Today / Daily Cap</div>
-          <div className="mt-1 text-lg font-semibold">
-            ${usage?.todayCostUsd.toFixed(4) ?? '0.0000'} / $
-            {usage?.dailyBudgetUsd.toFixed(2) ?? '2.00'}
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="text-xs text-slate-500">Tokens Today (In / Out)</div>
-          <div className="mt-1 text-lg font-semibold">
-            {usage?.todayInputTokens ?? 0} / {usage?.todayOutputTokens ?? 0}
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="text-xs text-slate-500">Last 7 Days Spend</div>
-          <div className="mt-1 text-lg font-semibold">
-            ${usage?.last7dCostUsd.toFixed(4) ?? '0.0000'}
-          </div>
-        </div>
-      </section>
-
       {/* Settings Form */}
       <form
         onSubmit={(e) => {
@@ -453,7 +429,7 @@ export function SettingsPage() {
         }}
         className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5"
       >
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="block text-xs font-medium mb-1">Min Signal Score</label>
             <input
@@ -986,7 +962,8 @@ export function SettingsPage() {
         </div>
       </form>
 
-      {/* Web Push & Quiet Hours */}
+      {/* Web Push & Quiet Hours + Data Backup side-by-side */}
+      <div className="grid gap-6 xl:grid-cols-2 items-start">
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
         <h2 className="text-base font-semibold">Web Push Notifications & Quiet Hours</h2>
         <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -1002,14 +979,6 @@ export function SettingsPage() {
           >
             <Bell className="w-4 h-4" />
             Enable notifications
-          </button>
-          <button
-            type="button"
-            onClick={() => testPushMutation.mutate()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-medium"
-          >
-            <Send className="w-4 h-4" />
-            Send test notification
           </button>
         </div>
 
@@ -1106,23 +1075,12 @@ export function SettingsPage() {
         </form>
 
         <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-semibold">Email Notifications</h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Bundled public-only summaries with quiet hours, daily cap, and event dedupe. Save
-                Settings above after changing these fields.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={testEmailMutation.isPending}
-              onClick={() => testEmailMutation.mutate()}
-              className="inline-flex items-center gap-1.5 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Send className="w-3.5 h-3.5" aria-hidden="true" />
-              {testEmailMutation.isPending ? 'Sending...' : 'Send test email'}
-            </button>
+          <div>
+            <h3 className="text-sm font-semibold">Email Notifications</h3>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Bundled public-only summaries with quiet hours, daily cap, and event dedupe. Save
+              Settings above after changing these fields.
+            </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 text-xs">
@@ -1210,82 +1168,8 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Two-Factor Authentication */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-        <h2 className="text-base font-semibold">Two-Factor Authentication (TOTP)</h2>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={async () => {
-              const res = await apiFetch<{ secret: string; otpauthUrl: string }>(
-                '/auth/totp/setup',
-                { method: 'POST' },
-              );
-              setTotpSetup(res);
-              setTotpMsg(null);
-            }}
-            className="rounded-lg bg-indigo-600 text-white px-3 py-1.5 text-xs font-medium"
-          >
-            Setup 2FA
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              await apiFetch('/auth/totp/disable', { method: 'POST' });
-              setTotpSetup(null);
-              setTotpMsg('2FA disabled.');
-            }}
-            className="min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium"
-          >
-            Disable 2FA
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void logoutAll().then(() => toast.info('Signed out of all sessions'));
-            }}
-            className="min-h-[40px] rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 px-3 py-1.5 text-xs font-medium"
-          >
-            Sign out of all sessions
-          </button>
-        </div>
-        {totpSetup && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await apiFetch('/auth/totp/verify', {
-                method: 'POST',
-                body: JSON.stringify({ secret: totpSetup.secret, code: totpCode }),
-              });
-              setTotpSetup(null);
-              setTotpCode('');
-              setTotpMsg('2FA enabled!');
-            }}
-            className="space-y-2 rounded-lg bg-slate-50 dark:bg-slate-950 p-3 text-xs"
-          >
-            <div>
-              Secret: <code className="font-mono">{totpSetup.secret}</code>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                required
-                maxLength={6}
-                placeholder="6-digit code"
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
-                className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
-              />
-              <button type="submit" className="rounded bg-emerald-600 text-white px-3 py-1">
-                Verify & Enable
-              </button>
-            </div>
-          </form>
-        )}
-        {totpMsg && <div className="text-xs text-emerald-600">{totpMsg}</div>}
-      </section>
-
       {/* Full Data Export / Backup */}
+      <div className="space-y-6">
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
         <h2 className="text-base font-semibold">Full Data Backup</h2>
         <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -1415,6 +1299,8 @@ export function SettingsPage() {
           )}
         </div>
       </section>
+      </div>
+      </div>
     </div>
   );
 }
