@@ -6,6 +6,25 @@ import type { Connector, WatchTargetInput } from './types.js';
 
 const ITUNES_RSS_BASE = 'https://itunes.apple.com';
 const MAX_PAGES = 3;
+const MAX_ITEMS_PER_RUN = 15;
+const MIN_BODY_CHARS = 90;
+const MIN_BODY_WORDS = 15;
+
+const WORKFLOW_SIGNAL_REGEX =
+  /\b(manual|manually|export|import|sync|syncing|invoice|invoices|estimate|estimates|report|reports|receipt|receipts|billing|charge|charged|subscription|cancel|support|customer service|missing|feature|need|wish|tried|switched|alternative|hours|minutes|workaround|instead of|can't even|cannot|unable to|payroll|mileage|tax|taxes|bank|account|deposit|payout|refund|appointment|schedule|inventory|checkout|budget|workflow|save|email)\b/i;
+
+export interface AppMetadata {
+  trackName: string;
+  primaryGenreName?: string;
+}
+
+export function isQualityComplaintReview(rawTitle: string, body: string): boolean {
+  const cleanBody = body.trim();
+  if (cleanBody.length < MIN_BODY_CHARS) return false;
+  const wordCount = cleanBody.split(/\s+/).filter(Boolean).length;
+  if (wordCount < MIN_BODY_WORDS) return false;
+  return WORKFLOW_SIGNAL_REGEX.test(`${rawTitle}\n${cleanBody}`);
+}
 
 export const DEFAULT_APPSTORE_TARGETS: Array<{
   value: string;
@@ -112,11 +131,57 @@ export class AppStoreConnector implements Connector {
   private readonly redis?: Redis;
   private readonly fetchFn: typeof fetch;
   private readonly isEnabledFn?: () => Promise<boolean>;
+  private readonly metadataCache = new Map<string, AppMetadata>();
 
   constructor(deps: AppStoreConnectorDeps = {}) {
     this.redis = deps.redis;
     this.fetchFn = deps.fetchFn ?? fetch;
     this.isEnabledFn = deps.isEnabledFn;
+  }
+
+  private async resolveAppMetadata(
+    country: string,
+    appId: string,
+    fallbackTitle?: string,
+  ): Promise<AppMetadata> {
+    const cacheKey = `${country}:${appId}`;
+    const memCached = this.metadataCache.get(cacheKey);
+    if (memCached) return memCached;
+
+    if (this.redis) {
+      const redisCached = await this.redis.get(`appstore:meta:${cacheKey}`);
+      if (redisCached) {
+        const parsed = JSON.parse(redisCached) as AppMetadata;
+        this.metadataCache.set(cacheKey, parsed);
+        return parsed;
+      }
+    }
+
+    try {
+      const lookupUrl = `${ITUNES_RSS_BASE}/lookup?id=${encodeURIComponent(appId)}&country=${encodeURIComponent(country)}`;
+      const res = await this.fetchFn(lookupUrl, { headers: { Accept: 'application/json' } });
+      if (res.ok) {
+        const payload = (await res.json()) as {
+          results?: Array<{ trackName?: string; primaryGenreName?: string }>;
+        };
+        const hit = payload.results?.[0];
+        if (hit?.trackName) {
+          const meta: AppMetadata = {
+            trackName: hit.trackName.trim(),
+            primaryGenreName: hit.primaryGenreName?.trim(),
+          };
+          this.metadataCache.set(cacheKey, meta);
+          if (this.redis) {
+            await this.redis.set(`appstore:meta:${cacheKey}`, JSON.stringify(meta), 'EX', 7 * 86400);
+          }
+          return meta;
+        }
+      }
+    } catch {
+      // Fall back to RSS feed title below
+    }
+
+    return { trackName: fallbackTitle || `App ${appId}` };
   }
 
   public async isEnabled(): Promise<boolean> {
@@ -163,14 +228,20 @@ export class AppStoreConnector implements Connector {
       const entries = Array.isArray(rawEntries) ? rawEntries : rawEntries ? [rawEntries] : [];
       if (entries.length === 0) break;
 
-      const appTitle = stripHtmlToText(data.feed?.title?.label || '')
+      const rssFallbackTitle = stripHtmlToText(data.feed?.title?.label || '')
         .replace(/^iTunes Store:\s*/i, '')
         .replace(/\s*Customer Reviews.*$/i, '')
         .trim();
-      const communityLabel = appTitle ? `appstore:${appTitle}` : `appstore:${country}:${appId}`;
+      const meta = await this.resolveAppMetadata(country, appId, rssFallbackTitle);
+      const appDisplay = meta.primaryGenreName
+        ? `${meta.trackName} (${meta.primaryGenreName})`
+        : meta.trackName;
+      const communityLabel = `appstore:${meta.trackName}`;
 
       let reachedSinceCutoff = false;
       for (const entry of entries) {
+        if (items.length >= MAX_ITEMS_PER_RUN) break;
+
         const ratingStr = entry['im:rating']?.label;
         if (!ratingStr) continue;
 
@@ -188,10 +259,14 @@ export class AppStoreConnector implements Connector {
         }
 
         const rawTitle = stripHtmlToText(entry.title?.label || '');
-        const body = stripHtmlToText(entry.content?.label || '');
-        if (!body) continue;
+        const rawBody = stripHtmlToText(entry.content?.label || '');
+        if (!isQualityComplaintReview(rawTitle, rawBody)) continue;
 
-        const title = `[${appTitle || appId} ★${rating}] ${rawTitle || 'App Review'}`;
+        const title = `[${appDisplay} · ★${rating}] ${rawTitle || 'App Review'}`;
+        const contextHeader = meta.primaryGenreName
+          ? `[App: ${meta.trackName} | Category: ${meta.primaryGenreName}]`
+          : `[App: ${meta.trackName}]`;
+        const body = `${contextHeader}\n\n${rawBody}`;
         const voteSum = Number.parseInt(entry['im:voteSum']?.label || '0', 10);
         const reviewUrl =
           entry.link?.attributes?.href ||
@@ -215,7 +290,7 @@ export class AppStoreConnector implements Connector {
         });
       }
 
-      if (reachedSinceCutoff) break;
+      if (reachedSinceCutoff || items.length >= MAX_ITEMS_PER_RUN) break;
     }
 
     return items;
